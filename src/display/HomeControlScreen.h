@@ -37,6 +37,9 @@ struct DisplayDeviceView {
             case type_ONOFFDEVICE:
             case type_LED_STRIP:
             case type_SEGMENTED_LED_STRIP:
+#if __has_include("devices/WarmColdLedStrip/WarmColdLedStrip.hpp")
+            case type_WARMCOLDLEDSTRIP:
+#endif
                 return true;
             default:
                 return false;
@@ -136,6 +139,7 @@ private:
     // Advanced controls rendered inside the device overlay
     void buildAdvancedControls(const DisplayDeviceView& dev);
     void buildBrightnessControl(const DisplayDeviceView& dev);
+    void buildWarmColdControls(const DisplayDeviceView& dev);
     void buildLedSlotControls(const DisplayDeviceView& dev);
     void buildSegmentControls(const DisplayDeviceView& dev);
     void buildTemperatureStatistics(const DisplayDeviceView& dev);
@@ -156,6 +160,7 @@ private:
     static void syncClockTimer(lv_timer_t* t);
     static void roomToggleEvent(lv_event_t* e);
     static void brightnessSliderEvent(lv_event_t* e);
+    static void colorTemperatureSliderEvent(lv_event_t* e);
     static void ledSlotEvent(lv_event_t* e);
     static void segmentEvent(lv_event_t* e);
 
@@ -194,6 +199,8 @@ private:
     bool overlayDeviceLocal_ = false;
     bool overlayDeviceSegmented_ = false;
     lv_obj_t* brightnessValueLabel_ = nullptr;
+    lv_obj_t* warmColdBrightnessSlider_ = nullptr;
+    lv_obj_t* warmColdTemperatureSlider_ = nullptr;
     lv_obj_t* overlayLoading_ = nullptr;
     lv_obj_t* overlayLoadingSpinner_ = nullptr;
     lv_obj_t* overlayLoadingLabel_ = nullptr;

@@ -153,6 +153,8 @@ void DisplayClient::processMessage(MessageUDP& message)
                 }
             }
             rebuildAndReload();
+        } else {
+            Logger::log("DisplayClient// device action failed for device " + String((int)response.deviceId));
         }
     }
 }
@@ -298,6 +300,16 @@ bool DisplayClient::requestBrightness(uint8_t deviceId, uint8_t percent, bool is
     return sendAction(deviceId, DisplayAction::SET_BRIGHTNESS, percent);
 }
 
+bool DisplayClient::requestColorTemperature(uint8_t deviceId, uint8_t percent, bool isLocal)
+{
+    if (percent > 100) {
+        Logger::log("DisplayClient// invalid color temperature " + String((int)percent));
+        return false;
+    }
+    if (isLocal) return requestLocal(deviceId, DEVSERVICE_WARMCOLD_TEMP_CHANGE, percent, false);
+    return sendAction(deviceId, DisplayAction::SET_COLOR_TEMPERATURE, percent);
+}
+
 bool DisplayClient::requestLedSlot(uint8_t deviceId, uint8_t slot, bool isLocal)
 {
     if (isLocal) return requestLocal(deviceId, DEVSERVICE_LED_STRIP_SWITCH_CONTENT, slot, false);
@@ -407,6 +419,7 @@ void DisplayClient::processLocalActions()
     const bool retry = (result == SERV_PENDING || result == SERV_BUSY) && millis() < action.deadline;
     if (!retry) localActions.pop();
     if (result == SERV_SUCCESS) localChanged = true;
+    else if (!retry) Logger::log("DisplayClient// local service call failed, code " + String((int)result));
 }
 
 void DisplayClient::updateConnectionState()

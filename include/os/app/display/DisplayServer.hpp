@@ -50,6 +50,7 @@ private:
      * UDP packets waiting to be processed by the display server.
      */
     static std::queue<MessageUDP> receptionUdpQueue;
+    static std::queue<MessageUDP> deferredActions;
 
     struct PendingAction
     {

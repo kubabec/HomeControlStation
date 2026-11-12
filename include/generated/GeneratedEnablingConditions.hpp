@@ -54,6 +54,8 @@ inline constexpr Predicate kPredicates[] = {
     #ifdef LED_STRIP_SUPPORTED
     {53, 2, "Disabled", ValueType::BOOLEAN, Comparator::EQUALS, 255, 0.0f, 0.0f },
     #endif
+    {54, 1, "Enabled", ValueType::BOOLEAN, Comparator::EQUALS, 255, 1.0f, 1.0f },
+    {54, 2, "Disabled", ValueType::BOOLEAN, Comparator::EQUALS, 255, 0.0f, 0.0f },
     {60, 1, "Dry", ValueType::BOOLEAN, Comparator::EQUALS, 11, 1.0f, 1.0f },
     {60, 2, "Wet", ValueType::BOOLEAN, Comparator::EQUALS, 12, 1.0f, 1.0f },
 };

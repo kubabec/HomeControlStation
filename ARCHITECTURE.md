@@ -350,10 +350,17 @@ Master/Slave operation.
 
 The client reads `SIG_LOCAL_COLLECTION` after OS initialization and places
 those devices first in the UI. It merges the synchronized master device list
-after local devices. Local toggle, brightness, and LED-slot actions call
+after local devices. Local toggle, brightness, color-temperature, and LED-slot actions call
 `SIG_LOCAL_DEVICE_SERVICES` directly, so they do not depend on a master
 connection. `DeviceManager` publishes local state changes through the existing
 device-description and remote-control synchronization path.
+
+The WarmColdLedStrip tile toggles the light on a short press. A long press opens
+brightness and color-temperature sliders; the latter runs from warm on the left
+to cold on the right, reversing the device service's 100=warm, 0=cold scale.
+Remote temperature changes use the `SET_COLOR_TEMPERATURE` display action, so
+both the terminal and master firmware need this protocol action. Room navigation
+arrows are shown only when the merged device list contains multiple rooms.
 
 When the master sends a device list, `DisplayServer` excludes entries whose
 device MAC matches the requesting display's MAC. State updates and action

@@ -9,8 +9,13 @@
 
 void HomeLightHttpServer::parameterizedHandler_newSetupJson(String &request, WiFiClient &client)
 {
-  /* Call CBK_SET_CONFIG_VIA_STRING function with "header" parameter */
-  std::any_cast<DeviceConfigManipulationAPI>(DataContainer::getSignalValue(SIG_SET_DEVICES_CONFIG_VIA_JSON)).setDeviceCfgViaJson(request);
+  const bool success = std::any_cast<DeviceConfigManipulationAPI>(DataContainer::getSignalValue(SIG_SET_DEVICES_CONFIG_VIA_JSON)).setDeviceCfgViaJson(request);
+  client.println(success ? "HTTP/1.1 200 OK" : "HTTP/1.1 400 Bad Request");
+  client.println("Content-Type: application/json");
+  client.println("Connection: close");
+  client.println();
+  client.println(success ? "{\"ok\":true}" : "{\"ok\":false,\"error\":\"Invalid configuration or conflicting GPIO pins. Check both pins and PWM ranges.\"}");
+  client.stop();
 }
 
 void HomeLightHttpServer::parameterizedHandler_deviceSwitch(String &request, WiFiClient &client)
@@ -388,6 +393,32 @@ void HomeLightHttpServer::parameterizedHandler_deviceBrightnessChange(String &re
       ASYNC_TYPE_DEVICE_SERVICE_CALL,
       parameters,
       4);
+}
+
+void HomeLightHttpServer::parameterizedHandler_warmColdTemperatureChange(String &request, WiFiClient &client)
+{
+  const int start = request.indexOf("chngwctm");
+  const int device = request.indexOf("DEV", start);
+  const int end = request.indexOf("&", device);
+  const int temperature = request.substring(start + 8, device).toInt();
+  const int id = request.substring(device + 3, end).toInt();
+  if (start < 0 || device < 0 || end < 0 || temperature < 0 || temperature > 100 || id < 1 || id > 255)
+  {
+    Logger::log("Invalid WarmColdLedStrip temperature request");
+    client.println("HTTP/1.1 400 Bad Request");
+    client.println("Content-Type: application/json");
+    client.println("Connection: close");
+    client.println();
+    client.println("{\"error\":\"Invalid temperature request\"}");
+    client.stop();
+    return;
+  }
+  uint8_t parameters[4];
+  parameters[DEVICE_ID_IN_ASYNC_REQUEST_SERVICE_CALL] = static_cast<uint8_t>(id);
+  parameters[SERVICE_OVERLOADING_FUNCTION_INDEX] = serviceCall_1;
+  parameters[SERVICE_NAME_INDEX] = DEVSERVICE_WARMCOLD_TEMP_CHANGE;
+  parameters[3] = static_cast<uint8_t>(temperature);
+  HTTPAsyncRequestHandler::createRequest(ASYNC_TYPE_DEVICE_SERVICE_CALL, parameters, sizeof(parameters));
 }
 
 void HomeLightHttpServer::constantHandler_asyncGetPageContent(String &request, WiFiClient &client)

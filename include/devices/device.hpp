@@ -69,6 +69,18 @@ typedef enum
     DEVSERVICE_SET_ADVANCED_CONTROLS,
     /** Evaluates a device-owned enabling predicate and returns one boolean byte. */
     DEVSERVICE_CHECK_ENABLING_CONDITION,
+    /** WarmColdLedStrip: Change color temperature (0=cold, 100=warm). */
+    DEVSERVICE_WARMCOLD_TEMP_CHANGE,
+    /** WarmColdLedStrip: Set color temperature to 0 (cold). */
+    DEVSERVICE_TURN_COLD,
+    /** WarmColdLedStrip: Set color temperature to 100 (warm). */
+    DEVSERVICE_TURN_WARM,
+    /** WarmColdLedStrip: Set brightness to 25%. */
+    DEVSERVICE_BRIGHTNESS_25,
+    /** WarmColdLedStrip: Set brightness to 50%. */
+    DEVSERVICE_BRIGHTNESS_50,
+    /** WarmColdLedStrip: Set brightness to 75%. */
+    DEVSERVICE_BRIGHTNESS_75,
     DEVSERVICE_INVALID
 } DeviceServicesType;
 

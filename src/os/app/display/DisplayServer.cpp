@@ -17,6 +17,7 @@
 std::vector<Display> DisplayServer::knownDisplays;
 unsigned long DisplayServer::lastDiscoveryTime = 0;
 std::queue<MessageUDP> DisplayServer::receptionUdpQueue;
+std::queue<MessageUDP> DisplayServer::deferredActions;
 DisplayServer::PendingAction DisplayServer::pendingAction;
 std::vector<std::pair<uint8_t, uint8_t>> DisplayServer::roomStates;
 
@@ -26,6 +27,7 @@ void DisplayServer::init()
 
     knownDisplays.clear();
     receptionUdpQueue = {};
+    deferredActions = {};
     pendingAction = {};
     roomStates.clear();
     DataContainer::subscribe(SIG_DEVICE_COLLECTION, [](std::any) {
@@ -47,6 +49,7 @@ void DisplayServer::deinit()
     Logger::log("... done");
     knownDisplays.clear();
     receptionUdpQueue = {};
+    deferredActions = {};
     pendingAction = {};
 }
 
@@ -71,6 +74,12 @@ void DisplayServer::discoverDisplays(){
 
 void DisplayServer::processReceptionBuffer(){
     // Only process single message per cyclic to avoid long processing time in case of many messages received in short time
+    if (!pendingAction.active && !deferredActions.empty()) {
+        MessageUDP msg = deferredActions.front();
+        deferredActions.pop();
+        handleMessage(msg);
+        return;
+    }
     if(receptionUdpQueue.size() > 0){
         MessageUDP msg = receptionUdpQueue.front();
         receptionUdpQueue.pop();
@@ -214,13 +223,26 @@ void DisplayServer::handleMessage(MessageUDP& msg)
                                    action == DisplayAction::DISABLE;
         const bool isParameterChange = action == DisplayAction::SET_BRIGHTNESS ||
                                        action == DisplayAction::LOAD_LED_SLOT ||
-                                       action == DisplayAction::SET_SEGMENT_STATE;
+                                       action == DisplayAction::SET_SEGMENT_STATE ||
+                                       action == DisplayAction::SET_COLOR_TEMPERATURE;
+        if (pendingAction.active && (isStateChange || isParameterChange)) {
+            constexpr size_t maxDeferredActions = 16;
+            if (deferredActions.size() < maxDeferredActions) {
+                deferredActions.push(msg);
+            } else {
+                Logger::log("DisplayServer// action queue is full");
+                sendActionResponse(msg, request.header.sequence, 1, request.deviceId);
+            }
+            return;
+        }
         if (!pendingAction.active && (isStateChange || isParameterChange)) {
             auto devices = std::any_cast<std::vector<DeviceDescription>>(DataContainer::getSignalValue(SIG_DEVICE_COLLECTION));
             auto device = std::find_if(devices.begin(), devices.end(), [&request](const DeviceDescription& candidate) {
                 return candidate.deviceId == request.deviceId;
             });
-            if (device != devices.end()) {
+            if (device != devices.end() &&
+                (action != DisplayAction::SET_COLOR_TEMPERATURE ||
+                 request.parameter[0] <= 100)) {
                 pendingAction.active = true;
                 pendingAction.deadline = millis() + 2000;
                 pendingAction.request = msg;
@@ -233,6 +255,9 @@ void DisplayServer::handleMessage(MessageUDP& msg)
                     pendingAction.service = DEVSERVICE_SEGMENT_STATE_SWITCH;
                     pendingAction.parameters.a = request.parameter[0];
                     pendingAction.parameters.b = request.parameter[1];
+                } else if (action == DisplayAction::SET_COLOR_TEMPERATURE) {
+                    pendingAction.service = DEVSERVICE_WARMCOLD_TEMP_CHANGE;
+                    pendingAction.parameters.a = request.parameter[0];
                 } else {
                     pendingAction.service = action == DisplayAction::SET_BRIGHTNESS
                         ? DEVSERVICE_BRIGHTNESS_CHANGE

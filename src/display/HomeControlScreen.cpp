@@ -97,7 +97,11 @@ std::string HomeControlApp::deviceLabel(const DisplayDeviceView &d)
 bool HomeControlApp::supportsToggle(uint8_t deviceType)
 {
     return deviceType == type_ONOFFDEVICE || deviceType == type_LED_STRIP ||
-           deviceType == type_SEGMENTED_LED_STRIP || deviceType == type_GARDEN_IRRIGATION;
+           deviceType == type_SEGMENTED_LED_STRIP || deviceType == type_GARDEN_IRRIGATION
+#if __has_include("devices/WarmColdLedStrip/WarmColdLedStrip.hpp")
+           || deviceType == type_WARMCOLDLEDSTRIP
+#endif
+           ;
 }
 
 std::string HomeControlApp::deviceDetails(const DisplayDeviceView &device)
@@ -259,6 +263,7 @@ void HomeControlApp::buildUi()
 
     // Left navigation button
     leftNavButton_ = lv_btn_create(contentContainer_);
+    lv_obj_add_flag(leftNavButton_, LV_OBJ_FLAG_HIDDEN);
     lv_obj_set_width(leftNavButton_, kNavButtonWidth);
     lv_obj_set_height(leftNavButton_, lv_pct(24));
     lv_obj_set_style_radius(leftNavButton_, 6, 0);
@@ -294,6 +299,7 @@ void HomeControlApp::buildUi()
 
     // Right navigation button
     rightNavButton_ = lv_btn_create(contentContainer_);
+    lv_obj_add_flag(rightNavButton_, LV_OBJ_FLAG_HIDDEN);
     lv_obj_set_width(rightNavButton_, kNavButtonWidth);
     lv_obj_set_height(rightNavButton_, lv_pct(24));
     lv_obj_set_style_radius(rightNavButton_, 6, 0);
@@ -532,6 +538,27 @@ void HomeControlApp::reloadDevices(const DeviceList &newDevices)
             return;
         }
     }
+#if __has_include("devices/WarmColdLedStrip/WarmColdLedStrip.hpp")
+    if (warmColdBrightnessSlider_ && warmColdTemperatureSlider_ &&
+        !lv_obj_has_flag(overlay_, LV_OBJ_FLAG_HIDDEN))
+    {
+        const auto matchesOverlay = [this](const DisplayDeviceView &d) {
+            return d.deviceId == overlayDeviceId_ && d.isLocal == overlayDeviceLocal_ &&
+                   d.deviceType == type_WARMCOLDLEDSTRIP;
+        };
+        const auto oldDevice = std::find_if(devices_.begin(), devices_.end(), matchesOverlay);
+        const auto newDevice = std::find_if(newDevices.begin(), newDevices.end(), matchesOverlay);
+        if (oldDevice != devices_.end() && newDevice != newDevices.end())
+        {
+            if (oldDevice->customBytes[8] != newDevice->customBytes[8] &&
+                !lv_obj_has_state(warmColdBrightnessSlider_, LV_STATE_PRESSED))
+                lv_slider_set_value(warmColdBrightnessSlider_, newDevice->customBytes[8], LV_ANIM_OFF);
+            if (oldDevice->customBytes[9] != newDevice->customBytes[9] &&
+                !lv_obj_has_state(warmColdTemperatureSlider_, LV_STATE_PRESSED))
+                lv_slider_set_value(warmColdTemperatureSlider_, 100 - std::min<int>(newDevice->customBytes[9], 100), LV_ANIM_OFF);
+        }
+#endif
+    }
     devices_ = newDevices;
     rebuildContent();
 
@@ -590,6 +617,17 @@ void HomeControlApp::rebuildContent()
 
 void HomeControlApp::updateRoomDisplay()
 {
+    if (orderedRooms_.size() > 1)
+    {
+        lv_obj_clear_flag(leftNavButton_, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_clear_flag(rightNavButton_, LV_OBJ_FLAG_HIDDEN);
+    }
+    else
+    {
+        lv_obj_add_flag(leftNavButton_, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(rightNavButton_, LV_OBJ_FLAG_HIDDEN);
+    }
+
     // Clear only the content area
     clearChildren(content_);
     tileContexts_.clear();
@@ -879,10 +917,14 @@ void HomeControlApp::createTile(lv_obj_t *parent, const DisplayDeviceView &dev, 
         break;
     }
     case type_ONOFFDEVICE:
-        if (dev.customBytes[0])
+#if __has_include("devices/WarmColdLedStrip/WarmColdLedStrip.hpp")
+    case type_WARMCOLDLEDSTRIP:
+#endif
+        if (dev.deviceType != type_ONOFFDEVICE || dev.customBytes[0])
         {
             char brightness[16];
-            snprintf(brightness, sizeof(brightness), "%u%%", dev.customBytes[2]);
+            snprintf(brightness, sizeof(brightness), "%u%%",
+                     dev.customBytes[dev.deviceType == type_ONOFFDEVICE ? 2 : 8]);
             lv_obj_t *label = lv_label_create(tile);
             lv_obj_add_flag(label, LV_OBJ_FLAG_EVENT_BUBBLE);
             lv_label_set_text(label, brightness);
@@ -1077,12 +1119,19 @@ void HomeControlApp::buildAdvancedControls(const DisplayDeviceView &dev)
     clearChildren(overlayControls_);
     slotContexts_.clear();
     brightnessValueLabel_ = nullptr;
+    warmColdBrightnessSlider_ = nullptr;
+    warmColdTemperatureSlider_ = nullptr;
 
     switch (dev.deviceType)
     {
     case type_ONOFFDEVICE:
         buildBrightnessControl(dev);
         break;
+#if __has_include("devices/WarmColdLedStrip/WarmColdLedStrip.hpp")
+    case type_WARMCOLDLEDSTRIP:
+        buildWarmColdControls(dev);
+        break;
+#endif
     case type_LED_STRIP:
         buildLedSlotControls(dev);
         break;
@@ -1104,6 +1153,38 @@ void HomeControlApp::buildAdvancedControls(const DisplayDeviceView &dev)
         break;
     }
     }
+}
+
+void HomeControlApp::buildWarmColdControls(const DisplayDeviceView &dev)
+{
+    auto addSlider = [this, &dev](const char *text, int value, lv_event_cb_t callback) {
+        lv_obj_t *caption = lv_label_create(overlayControls_);
+        lv_obj_set_width(caption, lv_pct(100));
+        lv_label_set_text(caption, text);
+        lv_obj_set_style_text_align(caption, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_set_style_text_color(caption, lv_color_hex(kTextMuted), 0);
+        lv_obj_set_style_text_font(caption, FONT_BODY, 0);
+
+        lv_obj_t *slider = lv_slider_create(overlayControls_);
+        lv_obj_set_width(slider, lv_pct(100));
+        lv_obj_set_height(slider, 14);
+        lv_slider_set_range(slider, 0, 100);
+        lv_slider_set_value(slider, value, LV_ANIM_OFF);
+        lv_obj_set_style_bg_color(slider, lv_color_hex(kSteelSoft), LV_PART_MAIN);
+        lv_obj_set_style_bg_color(slider, lv_color_hex(kAccent), LV_PART_INDICATOR);
+        lv_obj_set_style_bg_color(slider, lv_color_hex(0xF2F7FF), LV_PART_KNOB);
+        lv_obj_set_style_pad_all(slider, 8, LV_PART_KNOB);
+
+        SlotCtx *ctx = new SlotCtx{this, dev.deviceId, 0, dev.isLocal};
+        slotContexts_.emplace_back(ctx);
+        lv_obj_add_event_cb(slider, callback, LV_EVENT_RELEASED, ctx);
+        lv_obj_add_event_cb(slider, callback, LV_EVENT_VALUE_CHANGED, ctx);
+        return slider;
+    };
+
+    warmColdBrightnessSlider_ = addSlider("Brightness", dev.customBytes[8], &HomeControlApp::brightnessSliderEvent);
+    warmColdTemperatureSlider_ = addSlider("Warm - Cold", 100 - std::min<int>(dev.customBytes[9], 100),
+                                          &HomeControlApp::colorTemperatureSliderEvent);
 }
 
 void HomeControlApp::buildBrightnessControl(const DisplayDeviceView &dev)
@@ -1393,6 +1474,8 @@ void HomeControlApp::hideOverlay()
         loadingTimer_ = nullptr;
     }
     brightnessValueLabel_ = nullptr;
+    warmColdBrightnessSlider_ = nullptr;
+    warmColdTemperatureSlider_ = nullptr;
     clearChildren(overlayControls_);
     slotContexts_.clear();
     lv_obj_add_flag(overlay_, LV_OBJ_FLAG_HIDDEN);
@@ -1413,7 +1496,24 @@ void HomeControlApp::brightnessSliderEvent(lv_event_t *e)
     }
     if (lv_event_get_code(e) == LV_EVENT_RELEASED)
     {
-        DisplayClient::requestBrightness(ctx->deviceId, static_cast<uint8_t>(value), ctx->isLocal);
+        if (!DisplayClient::requestBrightness(ctx->deviceId, static_cast<uint8_t>(value), ctx->isLocal))
+            Logger::log("DisplayClient// unable to request brightness for device " + String((int)ctx->deviceId));
+    }
+}
+
+void HomeControlApp::colorTemperatureSliderEvent(lv_event_t *e)
+{
+    auto *ctx = static_cast<SlotCtx *>(lv_event_get_user_data(e));
+    if (!ctx || !ctx->app)
+    {
+        return;
+    }
+    ctx->app->resetInactivityTimer();
+    if (lv_event_get_code(e) == LV_EVENT_RELEASED)
+    {
+        const int32_t value = lv_slider_get_value(lv_event_get_target(e));
+        if (!DisplayClient::requestColorTemperature(ctx->deviceId, static_cast<uint8_t>(100 - value), ctx->isLocal))
+            Logger::log("DisplayClient// unable to request color temperature for device " + String((int)ctx->deviceId));
     }
 }
 

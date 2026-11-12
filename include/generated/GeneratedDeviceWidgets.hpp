@@ -18,6 +18,7 @@
 #ifdef LED_STRIP_SUPPORTED
 #include "generated/widgets/GeneratedSegmentedLedStripWidget.hpp"
 #endif
+#include "generated/widgets/GeneratedWarmColdLedStripWidget.hpp"
 #include "generated/widgets/GeneratedGarden_IrrigationWidget.hpp"
 
 /** @brief Builds the JavaScript widget bundle and generated type dispatcher. */
@@ -35,6 +36,7 @@ widgets += generatedWindowDoorSensorWidgetJs;
 #ifdef LED_STRIP_SUPPORTED
 widgets += generatedSegmentedLedStripWidgetJs;
 #endif
+widgets += generatedWarmColdLedStripWidgetJs;
 widgets += generatedGarden_IrrigationWidgetJs;
     widgets += "function renderGeneratedDeviceWidget(deviceContainer,device){switch(Number(device.devType)){";
     widgets += "case 43: generateOnOffWidget(deviceContainer,device); return true;";
@@ -48,6 +50,7 @@ widgets += "case 45: generateTempWidget(deviceContainer,device); return true;";
     #ifdef LED_STRIP_SUPPORTED
 widgets += "case 53: generateSegmentedLedStripWidget(deviceContainer,device); return true;";
 #endif
+    widgets += "case 54: generateWarmColdLedStripWidget(deviceContainer,device); return true;";
     widgets += "case 60: generateGardenIrrigationWidget(deviceContainer,device); return true;";
     widgets += "default:return false;}}";
     return widgets;

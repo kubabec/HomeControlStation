@@ -1023,6 +1023,9 @@ def generate_widget_javascript(description):
                 )
         rows.append("deviceContainer.appendChild(buttons);")
 
+    range_controls = [control for control in controls if control["widget"] == "range"]
+    if len(range_controls) > 1:
+        rows.append("const ranges=document.createElement('div');ranges.style.cssText='display:flex;gap:12px;width:100%;';deviceContainer.appendChild(ranges);")
     for control_index, control in enumerate(controls):
         if control["widget"] != "range":
             continue
@@ -1035,11 +1038,16 @@ def generate_widget_javascript(description):
             visible_source = visible_match.group(1)
         condition_start = f"if(device.{visible_source}){{" if visible_source else ""
         condition_end = "}" if visible_source else ""
+        handler = "onWarmColdTemperatureChanged" if control.get("service") == "DEVSERVICE_WARMCOLD_TEMP_CHANGE" else "onRangeChanged"
+        parent = "ranges" if len(range_controls) > 1 else "deviceContainer"
+        element_id = "colorTemperatureSlider" if handler == "onWarmColdTemperatureChanged" else "brightnessSlider"
+        label = json.dumps(control.get("label", control["name"]))
         rows.append(
             condition_start
             + f"const {variable}=document.createElement('input');{variable}.type='range';"
             + f"{variable}.min={int(control.get('minimum', 0))};{variable}.max={int(control.get('maximum', 100))};{variable}.value=device.{source};"
-            + f"{variable}.onchange=()=>onRangeChanged({variable}.value,device.id);{variable}.id=`brightnessSlider${{device.id}}`;deviceContainer.appendChild({variable});"
+            + f"{variable}.onchange=()=>{handler}({variable}.value,device.id);{variable}.id=`{element_id}${{device.id}}`;"
+            + (f"{variable}.setAttribute('aria-label',{label});{variable}.style.cssText='min-width:0;width:100%;margin:12px 0 8px;';const label{control_index}=document.createElement('label');label{control_index}.style.cssText='display:flex;flex:1;flex-direction:column;justify-content:flex-end;align-items:stretch;gap:0;min-width:0;text-align:center;overflow-wrap:anywhere;';label{control_index}.textContent={label};label{control_index}.appendChild({variable});{parent}.appendChild(label{control_index});" if len(range_controls) > 1 else f"{parent}.appendChild({variable});")
             + condition_end
         )
 
@@ -1292,8 +1300,12 @@ def generate_configuration_javascript(descriptions):
         "default:break;}devices.push({typeId:typeId,id:id,enabled:document.getElementById('enabled'+id).checked,"
         "name:document.getElementById('name'+id).value,pin:Number(document.getElementById('pin'+id).value),"
         "room:Number(document.getElementById('room'+id).value),customBytes:bytes});}"
-        "const url='/lclSetupJson&'+JSON.stringify({devices:devices});const xhr=new XMLHttpRequest();"
-        "xhr.timeout=10000;xhr.open('POST',url,true);xhr.onreadystatechange=function(){if(xhr.readyState===4){window.location.href='/';}};xhr.send();}"
+        "const xhr=new XMLHttpRequest();xhr.timeout=10000;xhr.open('POST','/lclSetupJson&',true);"
+        "xhr.setRequestHeader('Content-Type','application/json');"
+        "xhr.onload=function(){let result;try{result=JSON.parse(xhr.responseText);}catch(e){alert('Invalid response from device. Configuration was not confirmed.');return;}"
+        "if(xhr.status===200&&result.ok){window.location.href='/';}else{alert(result.error||'Configuration could not be saved.');}};"
+        "xhr.onerror=xhr.ontimeout=function(){alert('Unable to contact device. Configuration was not confirmed.');};"
+        "xhr.send(JSON.stringify({devices:devices}));}"
         "</script>"
     )
     case_rows = []

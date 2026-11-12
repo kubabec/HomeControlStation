@@ -105,6 +105,16 @@ inline String serialize(const DeviceDescription& description)
             break;
         }
     #endif
+    case type_WARMCOLDLEDSTRIP:
+        {
+            result += ",\"hasBrightness\":";
+            result += String((int)description.customBytes[0]);
+            result += ",\"brightness\":";
+            result += String((int)description.customBytes[8]);
+            result += ",\"colorTemp\":";
+            result += String((int)description.customBytes[9]);
+            break;
+        }
     case type_GARDEN_IRRIGATION:
         {
             result += ",\"sensorError\":";

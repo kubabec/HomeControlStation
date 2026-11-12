@@ -19,6 +19,7 @@ public:
     static bool isConnected();
     static bool requestToggle(uint8_t deviceId, bool isLocal = false);
     static bool requestBrightness(uint8_t deviceId, uint8_t percent, bool isLocal = false);
+    static bool requestColorTemperature(uint8_t deviceId, uint8_t percent, bool isLocal = false);
     static bool requestLedSlot(uint8_t deviceId, uint8_t slot, bool isLocal = false);
     static bool requestSegmentState(uint8_t deviceId, uint8_t segment, bool enable, bool isLocal = false);
     static bool requestRoomToggle(uint8_t roomId);

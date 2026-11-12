@@ -23,6 +23,7 @@
 #ifdef LED_STRIP_SUPPORTED
 #include "devices/SegmentedLedStripWS2812/SegmentedLedStripWS2812.hpp"
 #endif
+#include "devices/WarmColdLedStrip/WarmColdLedStrip.hpp"
 #include "devices/GardenIrrigationDevice/GardenIrrigationDevice.hpp"
 
 namespace GeneratedDeviceRegistry
@@ -60,6 +61,7 @@ inline constexpr Registration kEnabledTypes[] = {
     #ifdef LED_STRIP_SUPPORTED
     {53, "SegmentedLedStrip", true, 0u},
     #endif
+    {54, "WarmColdLedStrip", true, 0u},
     {60, "Garden Irrigation", true, 2500u},
 };
 
@@ -148,6 +150,19 @@ inline bool validateConfiguration(const DeviceConfigSlotType& config, bool* clai
             if (!SegmentedLedStripWS2812::isConfigurationValid(config)) return false;
             break;
     #endif
+    case type_WARMCOLDLEDSTRIP:
+            if (!claimPin(config.pinNumber, false, candidatePins, claimedPinCount)) return false;
+            if (config.customBytes[0] != 1) return false;
+            if (config.customBytes[1] != 0 && config.customBytes[1] != 1) return false;
+            if (config.customBytes[2] != 0 && config.customBytes[2] != 1) return false;
+            if (config.customBytes[3] < 0 || config.customBytes[3] > 255) return false;
+            if (config.customBytes[4] < 0 || config.customBytes[4] > 255) return false;
+            if (config.customBytes[5] < 0 || config.customBytes[5] > 255) return false;
+            if (config.customBytes[6] < 0 || config.customBytes[6] > 255) return false;
+            if (config.customBytes[7] < 1 || config.customBytes[7] > 48) return false;
+            if (!claimPin(config.customBytes[7], false, candidatePins, claimedPinCount)) return false;
+            if (!WarmColdLedStrip::isConfigurationValid(config)) return false;
+            break;
     case type_GARDEN_IRRIGATION:
             if (!claimPin(config.pinNumber, false, candidatePins, claimedPinCount)) return false;
             if (config.customBytes[0] < 0 || config.customBytes[0] > 48) return false;
@@ -190,6 +205,8 @@ inline std::unique_ptr<Device> create(
     case type_SEGMENTED_LED_STRIP:
             return std::unique_ptr<Device>(new SegmentedLedStripWS2812(config, context.persistentDataChanged));
     #endif
+    case type_WARMCOLDLEDSTRIP:
+            return std::unique_ptr<Device>(new WarmColdLedStrip(config, context.persistentDataChanged));
     case type_GARDEN_IRRIGATION:
             return std::unique_ptr<Device>(new GardenIrrigationDevice(config));
     default:

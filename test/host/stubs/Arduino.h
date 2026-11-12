@@ -102,6 +102,7 @@ void setDigitalInput(uint8_t pin, int value);
 void setAnalogInput(uint8_t pin, int value);
 int digitalOutput(uint8_t pin);
 int analogOutput(uint8_t pin);
+unsigned int analogWriteCount(uint8_t pin);
 int pinModeOf(uint8_t pin);
 void triggerInterrupt(uint8_t pin);
 }

@@ -48,6 +48,8 @@ enum class DisplayAction : uint8_t {
     LOAD_LED_SLOT = 5,
     /** parameter[0] carries the segment index, parameter[1] the requested state (0/1). */
     SET_SEGMENT_STATE = 6,
+    /** parameter[0] carries the color temperature (0 = cold, 100 = warm). */
+    SET_COLOR_TEMPERATURE = 7,
 };
 
 #pragma pack(push, 1)

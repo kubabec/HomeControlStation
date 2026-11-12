@@ -543,6 +543,7 @@ bool DeviceManager::setLocalSetupViaJson(String &json)
     json.replace("%7D", "}");
     json.replace("%20", " ");
     json.replace("/lclSetupJson&", "");
+    json.replace("lclSetupJson&", "");
 
     Logger::log(json);
 

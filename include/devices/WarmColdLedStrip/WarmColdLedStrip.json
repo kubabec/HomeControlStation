@@ -1,0 +1,176 @@
+{
+  "$schema": "../device.schema.json",
+  "schemaVersion": 1,
+  "deviceType": {
+    "name": "WarmColdLedStrip",
+    "className": "WarmColdLedStrip",
+    "enumSymbol": "type_WARMCOLDLEDSTRIP",
+    "enumValue": 54
+  },
+  "implementation": {
+    "header": "include/devices/WarmColdLedStrip/WarmColdLedStrip.hpp",
+    "source": "src/device/WarmColdLedStrip/WarmColdLedStrip.cpp",
+    "buildGuard": null,
+    "dependencies": ["Arduino GPIO", "Arduino PWM"],
+    "factory": { "arguments": ["config", "persistentDataChanged"] },
+    "configurationValidator": "WarmColdLedStrip::isConfigurationValid",
+    "manager": {
+      "registered": true,
+      "collection": "DeviceManager::vecWarmColdLedStrips",
+      "includedInDeviceCollection": true
+    }
+  },
+  "lifecycle": {
+    "init": {
+      "actions": ["configure output pins", "set inactive levels", "initialize PWM outputs"]
+    },
+    "update": {
+      "entryPoint": "cyclic",
+      "schedule": {
+        "mode": "every_manager_cycle",
+        "internalTasks": [
+          {
+            "name": "brightness animation",
+            "minimumIntervalMs": 30,
+            "step": 1,
+            "unit": "percent"
+          },
+          {
+            "name": "NVM update timer",
+            "delayMs": 1200000,
+            "resetOnChange": true
+          }
+        ]
+      }
+    }
+  },
+  "configuration": {
+    "commonFields": [
+      { "name": "enabled", "type": "boolean", "source": "isActive", "widget": "checkbox" },
+      { "name": "name", "type": "string", "source": "deviceName", "maximumLength": 24, "widget": "text" },
+      { "name": "warmPin", "type": "uint8", "source": "pinNumber", "label": "Warm Channel Pin", "widget": "gpio-select" },
+      { "name": "id", "type": "uint8", "source": "deviceId", "widget": "device-slot" },
+      { "name": "room", "type": "uint8", "source": "roomId", "widget": "room-select" }
+    ],
+    "customBytes": [
+      { "name": "brightnessSupported", "type": "boolean", "label": "Brightness support", "fieldId": "brightnessSupported", "htmlType": "select", "offset": 0, "size": 1, "default": true, "widget": "select", "options": [{"value": 1, "label": "Yes"}] },
+      { "name": "warmActivationState", "type": "enum", "label": "Warm channel activation", "fieldId": "warmActivationState", "htmlType": "select", "offset": 1, "size": 1, "default": 0, "values": { "0": "activeLow", "1": "activeHigh" }, "widget": "select", "options": [{"value": 0, "label": "Active LOW (ON at LOW)"}, {"value": 1, "label": "Active HIGH (ON at HIGH)"}] },
+      { "name": "coldActivationState", "type": "enum", "label": "Cold channel activation", "fieldId": "coldActivationState", "htmlType": "select", "offset": 2, "size": 1, "default": 0, "values": { "0": "activeLow", "1": "activeHigh" }, "widget": "select", "options": [{"value": 0, "label": "Active LOW (ON at LOW)"}, {"value": 1, "label": "Active HIGH (ON at HIGH)"}] },
+      { "name": "warmMinPwm", "type": "uint8", "label": "Warm Min PWM", "fieldId": "pwmWarmMin", "htmlType": "range", "offset": 3, "size": 1, "minimum": 0, "maximum": 255, "default": 0, "widget": "range" },
+      { "name": "warmMaxPwm", "type": "uint8", "label": "Warm Max PWM", "fieldId": "pwmWarmMax", "htmlType": "range", "offset": 4, "size": 1, "minimum": 0, "maximum": 255, "default": 255, "widget": "range" },
+      { "name": "coldMinPwm", "type": "uint8", "label": "Cold Min PWM", "fieldId": "pwmColdMin", "htmlType": "range", "offset": 5, "size": 1, "minimum": 0, "maximum": 255, "default": 0, "widget": "range" },
+      { "name": "coldMaxPwm", "type": "uint8", "label": "Cold Max PWM", "fieldId": "pwmColdMax", "htmlType": "range", "offset": 6, "size": 1, "minimum": 0, "maximum": 255, "default": 255, "widget": "range" },
+      { "name": "coldPin", "type": "uint8", "label": "Cold Pin Number", "fieldId": "coldPin", "htmlType": "gpio-select", "hardwareRole": "gpio", "offset": 7, "size": 1, "minimum": 1, "maximum": 48, "default": 17, "widget": "gpio-select" }
+    ]
+  },
+  "services": [
+    {
+      "name": "DEVSERVICE_STATE_SWITCH",
+      "overload": "serviceCall_1",
+      "status": "implemented",
+      "parameters": [
+        { "name": "state", "type": "boolean", "source": "ServiceParameters_set1.a" }
+      ]
+    },
+    {
+      "name": "DEVSERVICE_BRIGHTNESS_CHANGE",
+      "overload": "serviceCall_1",
+      "status": "implemented",
+      "parameters": [
+        { "name": "brightness", "type": "uint8", "source": "ServiceParameters_set1.a", "minimum": 0, "maximum": 100, "unit": "percent" }
+      ]
+    },
+    {
+      "name": "DEVSERVICE_WARMCOLD_TEMP_CHANGE",
+      "overload": "serviceCall_1",
+      "status": "implemented",
+      "parameters": [
+        { "name": "colorTemp", "type": "uint8", "source": "ServiceParameters_set1.a", "minimum": 0, "maximum": 100, "unit": "percent" }
+      ]
+    },
+    {
+      "name": "DEVSERVICE_TURN_COLD",
+      "overload": "serviceCall_1",
+      "status": "implemented",
+      "parameters": []
+    },
+    {
+      "name": "DEVSERVICE_TURN_WARM",
+      "overload": "serviceCall_1",
+      "status": "implemented",
+      "parameters": []
+    },
+    {
+      "name": "DEVSERVICE_BRIGHTNESS_25",
+      "overload": "serviceCall_1",
+      "status": "implemented",
+      "parameters": []
+    },
+    {
+      "name": "DEVSERVICE_BRIGHTNESS_50",
+      "overload": "serviceCall_1",
+      "status": "implemented",
+      "parameters": []
+    },
+    {
+      "name": "DEVSERVICE_BRIGHTNESS_75",
+      "overload": "serviceCall_1",
+      "status": "implemented",
+      "parameters": []
+    }
+  ],
+  "digitalEventActions": [
+    { "id": 80, "label": "Turn on", "service": "DEVSERVICE_STATE_SWITCH", "parameters": { "a": 1 } },
+    { "id": 81, "label": "Turn off", "service": "DEVSERVICE_STATE_SWITCH", "parameters": { "a": 0 } },
+    { "id": 82, "label": "Turn cold", "service": "DEVSERVICE_TURN_COLD", "parameters": {} },
+    { "id": 83, "label": "Turn warm", "service": "DEVSERVICE_TURN_WARM", "parameters": {} },
+    { "id": 84, "label": "Brightness 25%", "service": "DEVSERVICE_BRIGHTNESS_25", "parameters": {} },
+    { "id": 85, "label": "Brightness 50%", "service": "DEVSERVICE_BRIGHTNESS_50", "parameters": {} },
+    { "id": 86, "label": "Brightness 75%", "service": "DEVSERVICE_BRIGHTNESS_75", "parameters": {} }
+  ],
+  "enablingConditions": [
+    { "id": 1, "label": "Enabled", "source": "isEnabled", "type": "boolean", "comparator": "equals", "value": true },
+    { "id": 2, "label": "Disabled", "source": "isEnabled", "type": "boolean", "comparator": "equals", "value": false }
+  ],
+  "state": {
+    "enabledSemantics": "isOn",
+    "descriptionCustomBytes": [
+      { "name": "brightnessSupported", "type": "boolean", "offset": 0, "size": 1 },
+      { "name": "warmActivationState", "type": "enum", "offset": 1, "size": 1 },
+      { "name": "coldActivationState", "type": "enum", "offset": 2, "size": 1 },
+      { "name": "warmMinPwm", "type": "uint8", "offset": 3, "size": 1 },
+      { "name": "warmMaxPwm", "type": "uint8", "offset": 4, "size": 1 },
+      { "name": "coldMinPwm", "type": "uint8", "offset": 5, "size": 1 },
+      { "name": "coldMaxPwm", "type": "uint8", "offset": 6, "size": 1 },
+      { "name": "coldPin", "type": "uint8", "offset": 7, "size": 1 },
+      { "name": "brightness", "type": "uint8", "offset": 8, "size": 1, "unit": "percent" },
+      { "name": "colorTemp", "type": "uint8", "offset": 9, "size": 1, "unit": "percent" }
+    ],
+    "httpFields": [
+      { "name": "hasBrightness", "type": "boolean", "source": "customBytes[0]" },
+      { "name": "brightness", "type": "uint8", "source": "customBytes[8]", "unit": "percent" },
+      { "name": "colorTemp", "type": "uint8", "source": "customBytes[9]", "unit": "percent" }
+    ]
+  },
+  "ui": {
+    "roomWidget": "generateWarmColdLedStripWidget",
+    "controls": [
+      { "name": "power", "widget": "toggle-button", "service": "DEVSERVICE_STATE_SWITCH", "overload": "serviceCall_1", "parameter": "state" },
+      { "name": "brightness", "label": "Brightness", "widget": "range", "minimum": 0, "maximum": 100, "unit": "percent", "service": "DEVSERVICE_BRIGHTNESS_CHANGE", "overload": "serviceCall_1", "parameter": "brightness", "visibleWhen": "hasBrightness == true" },
+      { "name": "colorTemperature", "source": "colorTemp", "widget": "range", "minimum": 0, "maximum": 100, "unit": "percent", "label": "Cold - Warm", "service": "DEVSERVICE_WARMCOLD_TEMP_CHANGE", "overload": "serviceCall_1", "parameter": "colorTemp", "orientation": "horizontal" }
+    ],
+    "readouts": []
+  },
+  "extendedMemory": {
+    "required": true,
+    "size": 2,
+    "layout": [
+      { "name": "lastBrightness", "type": "uint8", "offset": 0, "size": 1, "unit": "percent" },
+      { "name": "lastColorTemp", "type": "uint8", "offset": 1, "size": 1, "unit": "percent" }
+    ]
+  },
+  "limitations": [
+    "NVM update delay is hardcoded to 20 minutes.",
+    "On/off fade duration is hardcoded to 1.5 seconds; brightness adjustment uses 3 seconds."
+  ]
+}

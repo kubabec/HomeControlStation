@@ -359,6 +359,7 @@ public:
      * @param client HTTP client receiving the response.
      */
     static void parameterizedHandler_deviceBrightnessChange(String& request, WiFiClient& client);
+    static void parameterizedHandler_warmColdTemperatureChange(String& request, WiFiClient& client);
 
     /**
      * Applies room-name mappings submitted by the browser.

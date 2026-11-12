@@ -12,6 +12,7 @@
 
 #include "SystemDefinition.hpp"
 #include "os/datacontainer/NvmConfigSlotDefinition.hpp"
+#include "generated/GeneratedDeviceRegistry.hpp"
 
 namespace GeneratedDeviceConfigWidgets
 {
@@ -67,6 +68,7 @@ inline void emitGpioSelect(uint8_t slotNumber, const FieldSpec& field, uint16_t 
     client.println("<label>" + String(field.label) + ":<select id=\"" + String(field.key) + "-" + String((int)slotNumber) + "\">");
     for (int pin = field.minimum; pin <= field.maximum; ++pin)
     {
+        if (!GeneratedDeviceRegistry::isConfigurableGpio(pin)) continue;
         client.println(String("<option value=\"") + String(pin) + "\"" + (value == pin ? " selected" : "") + ">" + String(pin) + "</option>");
     }
     client.println("</select></label>");
@@ -172,6 +174,14 @@ inline const DeviceTypeSpec kKnownDeviceTypeWidgetSpecs[] = {
         {"", "", "", 0, 0, 0, 0, {}, {}, 0, 0, 1, 0},
         {"", "", "", 0, 0, 0, 0, {}, {}, 0, 0, 1, 0}}, 0},
     #endif
+    {54, "WarmColdLedStrip", "type_WARMCOLDLEDSTRIP", {{"brightnessSupported", "Brightness support", "select", 0, 1, 0, 255, {"1", "", "", "", "", ""}, {"Yes", "", "", "", "", ""}, 1, 0, 1.0, 1},
+        {"warmActivationState", "Warm channel activation", "select", 1, 1, 0, 255, {"0", "1", "", "", "", ""}, {"Active LOW (ON at LOW)", "Active HIGH (ON at HIGH)", "", "", "", ""}, 2, 0, 1.0, 0},
+        {"coldActivationState", "Cold channel activation", "select", 2, 1, 0, 255, {"0", "1", "", "", "", ""}, {"Active LOW (ON at LOW)", "Active HIGH (ON at HIGH)", "", "", "", ""}, 2, 0, 1.0, 0},
+        {"pwmWarmMin", "Warm Min PWM", "range", 3, 1, 0, 255, {"", "", "", "", "", ""}, {"", "", "", "", "", ""}, 0, 0, 1.0, 0},
+        {"pwmWarmMax", "Warm Max PWM", "range", 4, 1, 0, 255, {"", "", "", "", "", ""}, {"", "", "", "", "", ""}, 0, 0, 1.0, 255},
+        {"pwmColdMin", "Cold Min PWM", "range", 5, 1, 0, 255, {"", "", "", "", "", ""}, {"", "", "", "", "", ""}, 0, 0, 1.0, 0},
+        {"pwmColdMax", "Cold Max PWM", "range", 6, 1, 0, 255, {"", "", "", "", "", ""}, {"", "", "", "", "", ""}, 0, 0, 1.0, 255},
+        {"coldPin", "Cold Pin Number", "gpio-select", 7, 1, 1, 48, {"", "", "", "", "", ""}, {"", "", "", "", "", ""}, 0, 0, 1.0, 17}}, 8},
     {50, "WindowDoorSensor", "type_WINDOW_DOOR_SENSOR", {{"contactClosedLevel", "Closed contact level", "select", 0, 1, 0, 255, {"0", "1", "", "", "", ""}, {"LOW = closed", "HIGH = closed", "", "", "", ""}, 2, 0, 1.0, 0},
         {"contactPullup", "Input mode", "select", 1, 1, 0, 255, {"0", "1", "", "", "", ""}, {"External bias", "Internal pull-up", "", "", "", ""}, 2, 0, 1.0, 1},
         {"contactDebounce", "Debounce [ms]", "number", 2, 2, 10, 5000, {"", "", "", "", "", ""}, {"", "", "", "", "", ""}, 0, 0, 1.0, 50},

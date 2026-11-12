@@ -85,6 +85,7 @@ add_executable(host_tests
     "${PROJECT_ROOT}/src/os/app/display/DeviceDescriptionPacker.cpp"
     "${PROJECT_ROOT}/src/os/app/NotificationHandler.cpp"
     "${PROJECT_ROOT}/src/device/OnOffDevice/OnOffDevice.cpp"
+    "${PROJECT_ROOT}/src/device/WarmColdLedStrip/WarmColdLedStrip.cpp"
     "${PROJECT_ROOT}/src/device/WindowDoorSensor/WindowDoorSensor.cpp"
     "${PROJECT_ROOT}/src/device/WindowBlinder/WindowBlinder.cpp"
     "${PROJECT_ROOT}/src/device/Gate/Gate.cpp"

@@ -4,6 +4,7 @@
 #include "devices/AquariumController/AquariumController.hpp"
 #include "devices/Gate/Gate.hpp"
 #include "devices/OnOffDevice/OnOffDevice.hpp"
+#include "devices/WarmColdLedStrip/WarmColdLedStrip.hpp"
 #include "devices/WindowBlinder/WindowBlinder.hpp"
 #include "devices/WindowDoorSensor/WindowDoorSensor.hpp"
 
@@ -22,6 +23,146 @@ ServiceParameters_set3 bufferParams(uint8_t* data, uint16_t size, ServiceDirecti
 {
     ServiceParameters_set3 value; value.buff = data; value.size = size; value.direction = direction; return value;
 }
+}
+
+TEST_CASE("WarmColdLedStrip restores settings, fades both ways and preserves polarity")
+{
+    ArduinoFake::reset();
+    auto cfg = config("Strip", 1, 2, 41);
+    cfg.customBytes[0] = 1; cfg.customBytes[1] = 0; cfg.customBytes[2] = 1;
+    cfg.customBytes[3] = 10; cfg.customBytes[4] = 210;
+    cfg.customBytes[5] = 20; cfg.customBytes[6] = 220; cfg.customBytes[7] = 42;
+    int saves = 0;
+    WarmColdLedStrip strip(cfg, [&]() { ++saves; });
+    uint8_t memory[2] = {80, 100};
+    ServiceParameters_set3 ext; ext.buff = memory; ext.size = 2;
+    EXPECT_EQ(strip.service(DEVSERVICE_SET_EXT_MEMORY_PTR, ext), SERV_SUCCESS);
+    strip.init(); strip.turnOn();
+    ArduinoFake::advanceMillis(750); strip.cyclic();
+    EXPECT_EQ(strip.getBrightness(), 40);
+    EXPECT_EQ(ArduinoFake::analogOutput(41), 165);
+    EXPECT_EQ(ArduinoFake::analogOutput(42), 0);
+    strip.turnOff(); ArduinoFake::advanceMillis(750); strip.cyclic();
+    EXPECT_EQ(strip.getBrightness(), 20);
+    EXPECT_TRUE(ArduinoFake::analogOutput(41) < 255);
+    ArduinoFake::advanceMillis(750); strip.cyclic();
+    EXPECT_EQ(strip.getBrightness(), 0); EXPECT_EQ(ArduinoFake::analogOutput(41), 255);
+    strip.turnOn(); ArduinoFake::advanceMillis(1500); strip.cyclic();
+    EXPECT_EQ(strip.getBrightness(), 80);
+    EXPECT_EQ(saves, 0);
+}
+
+TEST_CASE("WarmColdLedStrip persistence debounces and services validate parameters")
+{
+    ArduinoFake::reset(); auto cfg = config("Strip", 1, 2, 41);
+    cfg.customBytes[0] = 1; cfg.customBytes[4] = 255; cfg.customBytes[6] = 255; cfg.customBytes[7] = 42;
+    int saves = 0; WarmColdLedStrip strip(cfg, [&]() { ++saves; });
+    uint8_t memory[2] = {50, 20}; ServiceParameters_set3 ext; ext.buff = memory; ext.size = 2;
+    EXPECT_EQ(strip.service(DEVSERVICE_SET_EXT_MEMORY_PTR, ext), SERV_SUCCESS);
+    EXPECT_EQ(strip.getDeviceDescription().customBytes[9], uint8_t(20));
+    EXPECT_EQ(strip.service(DEVSERVICE_STATE_SWITCH, ServiceParameters_set1{.a = 2}), SERV_EXECUTION_FAILURE);
+    EXPECT_EQ(strip.service(DEVSERVICE_WARMCOLD_TEMP_CHANGE, ServiceParameters_set1{.a = 101}), SERV_EXECUTION_FAILURE);
+    strip.changeBrightness(75); ArduinoFake::advanceMillis(1199999); strip.cyclic();
+    EXPECT_EQ(saves, 0); strip.changeColorTemp(65);
+    ArduinoFake::advanceMillis(1199999); strip.cyclic(); EXPECT_EQ(saves, 0);
+    ArduinoFake::advanceMillis(1); strip.cyclic();
+    EXPECT_EQ(saves, 1); EXPECT_EQ(memory[0], uint8_t(75)); EXPECT_EQ(memory[1], uint8_t(65));
+    ArduinoFake::advanceMillis(1200000); strip.cyclic(); EXPECT_EQ(saves, 1);
+    cfg.customBytes[3] = 200; cfg.customBytes[4] = 10;
+    EXPECT_FALSE(WarmColdLedStrip::isConfigurationValid(cfg));
+}
+
+TEST_CASE("WarmColdLedStrip reverses fades smoothly and presets select independent channels")
+{
+    ArduinoFake::reset(); auto cfg = config("Strip", 1, 2, 41);
+    cfg.customBytes[0] = 1; cfg.customBytes[1] = 1; cfg.customBytes[2] = 1;
+    cfg.customBytes[3] = 25; cfg.customBytes[4] = 255;
+    cfg.customBytes[5] = 25; cfg.customBytes[6] = 255; cfg.customBytes[7] = 42;
+    WarmColdLedStrip strip(cfg, []() {}); strip.init();
+    strip.changeBrightness(100); ArduinoFake::advanceMillis(750); strip.cyclic();
+    EXPECT_EQ(strip.getBrightness(), 50);
+    strip.changeBrightness(25); EXPECT_EQ(strip.getBrightness(), 50);
+    ArduinoFake::advanceMillis(1500); strip.cyclic(); EXPECT_EQ(strip.getBrightness(), 38);
+    EXPECT_EQ(strip.service(DEVSERVICE_TURN_COLD, ServiceParameters_set1{}), SERV_SUCCESS);
+    ArduinoFake::advanceMillis(1500); strip.cyclic();
+    EXPECT_EQ(strip.getBrightness(), 25);
+    EXPECT_EQ(ArduinoFake::analogOutput(41), 0);
+    EXPECT_TRUE(ArduinoFake::analogOutput(42) > 0);
+    EXPECT_EQ(strip.service(DEVSERVICE_BRIGHTNESS_75, ServiceParameters_set1{}), SERV_SUCCESS);
+    ArduinoFake::advanceMillis(3000); strip.cyclic(); EXPECT_EQ(strip.getBrightness(), 75);
+    EXPECT_EQ(strip.service(DEVSERVICE_TURN_WARM, ServiceParameters_set1{}), SERV_SUCCESS);
+    strip.cyclic(); EXPECT_TRUE(ArduinoFake::analogOutput(41) > 0);
+    EXPECT_EQ(ArduinoFake::analogOutput(42), 0);
+}
+
+TEST_CASE("WarmColdLedStrip writes PWM only when each channel changes")
+{
+    ArduinoFake::reset(); auto cfg = config("Strip", 1, 2, 41);
+    cfg.customBytes[0] = 1; cfg.customBytes[1] = 0; cfg.customBytes[2] = 1;
+    cfg.customBytes[4] = 255; cfg.customBytes[6] = 255; cfg.customBytes[7] = 42;
+    WarmColdLedStrip strip(cfg, []() {}); strip.init();
+    EXPECT_EQ(ArduinoFake::analogOutput(41), 255);
+    EXPECT_EQ(ArduinoFake::analogOutput(42), 0);
+    EXPECT_EQ(ArduinoFake::analogWriteCount(41), 1u);
+    EXPECT_EQ(ArduinoFake::analogWriteCount(42), 1u);
+    for (int i = 0; i < 10; ++i) strip.cyclic();
+    EXPECT_EQ(ArduinoFake::analogWriteCount(41), 1u);
+    EXPECT_EQ(ArduinoFake::analogWriteCount(42), 1u);
+
+    strip.changeColorTemp(100); strip.changeBrightness(100);
+    ArduinoFake::advanceMillis(750); strip.cyclic();
+    EXPECT_EQ(ArduinoFake::analogOutput(41), 128);
+    EXPECT_EQ(ArduinoFake::analogWriteCount(41), 2u);
+    EXPECT_EQ(ArduinoFake::analogWriteCount(42), 1u);
+    for (int i = 0; i < 10; ++i) strip.cyclic();
+    EXPECT_EQ(ArduinoFake::analogWriteCount(41), 2u);
+    EXPECT_EQ(ArduinoFake::analogWriteCount(42), 1u);
+
+    strip.changeColorTemp(0); strip.cyclic();
+    EXPECT_EQ(ArduinoFake::analogOutput(41), 255);
+    EXPECT_EQ(ArduinoFake::analogOutput(42), 127);
+    EXPECT_EQ(ArduinoFake::analogWriteCount(41), 3u);
+    EXPECT_EQ(ArduinoFake::analogWriteCount(42), 2u);
+    ArduinoFake::advanceMillis(1500); strip.cyclic();
+    EXPECT_EQ(ArduinoFake::analogOutput(42), 255);
+    EXPECT_EQ(ArduinoFake::analogWriteCount(41), 3u);
+    EXPECT_EQ(ArduinoFake::analogWriteCount(42), 3u);
+    strip.cyclic();
+    EXPECT_EQ(ArduinoFake::analogWriteCount(42), 3u);
+
+    strip.turnOff(); ArduinoFake::advanceMillis(750); strip.cyclic();
+    EXPECT_EQ(ArduinoFake::analogOutput(42), 127);
+    ArduinoFake::advanceMillis(750); strip.cyclic();
+    EXPECT_EQ(ArduinoFake::analogOutput(42), 0);
+    EXPECT_EQ(ArduinoFake::analogWriteCount(42), 5u);
+    strip.cyclic();
+    EXPECT_EQ(ArduinoFake::analogWriteCount(41), 3u);
+    EXPECT_EQ(ArduinoFake::analogWriteCount(42), 5u);
+}
+
+TEST_CASE("WarmColdLedStrip completes power transitions within 1500 milliseconds")
+{
+    ArduinoFake::reset(); auto cfg = config("Strip", 1, 2, 41);
+    cfg.customBytes[0] = 1; cfg.customBytes[4] = 255; cfg.customBytes[6] = 255; cfg.customBytes[7] = 42;
+    WarmColdLedStrip strip(cfg, []() {}); strip.init();
+    strip.turnOn(); ArduinoFake::advanceMillis(1499); strip.cyclic();
+    EXPECT_EQ(strip.getBrightness(), 99);
+    ArduinoFake::advanceMillis(1); strip.cyclic(); EXPECT_EQ(strip.getBrightness(), 100);
+    strip.turnOff(); ArduinoFake::advanceMillis(1499); strip.cyclic();
+    EXPECT_EQ(strip.getBrightness(), 1);
+    ArduinoFake::advanceMillis(1); strip.cyclic(); EXPECT_EQ(strip.getBrightness(), 0);
+
+    strip.changeBrightness(100); ArduinoFake::advanceMillis(750); strip.cyclic();
+    EXPECT_EQ(strip.getBrightness(), 50);
+    strip.turnOff(); ArduinoFake::advanceMillis(750); strip.cyclic();
+    EXPECT_EQ(strip.getBrightness(), 25);
+    strip.turnOn(); ArduinoFake::advanceMillis(1500); strip.cyclic();
+    EXPECT_EQ(strip.getBrightness(), 100);
+    strip.changeBrightness(50); ArduinoFake::advanceMillis(1500); strip.cyclic();
+    EXPECT_EQ(strip.getBrightness(), 75);
+    ArduinoFake::advanceMillis(1500); strip.cyclic(); EXPECT_EQ(strip.getBrightness(), 50);
+    strip.changeBrightness(0); ArduinoFake::advanceMillis(1500); strip.cyclic();
+    EXPECT_EQ(strip.getBrightness(), 0);
 }
 
 TEST_CASE("OnOffDevice initializes active-low output and switches state")

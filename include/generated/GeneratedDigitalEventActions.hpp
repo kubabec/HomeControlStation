@@ -69,6 +69,13 @@ inline constexpr Action kActions[] = {
     #ifdef LED_STRIP_SUPPORTED
     {53, 44, "Stop live animation (all segments)", DEVSERVICE_LIVE_ANIMATION, {0, 255, 255, 255, 255}, false},
     #endif
+    {54, 80, "Turn on", DEVSERVICE_STATE_SWITCH, {1, 255, 255, 255, 255}, false},
+    {54, 81, "Turn off", DEVSERVICE_STATE_SWITCH, {0, 255, 255, 255, 255}, false},
+    {54, 82, "Turn cold", DEVSERVICE_TURN_COLD, {255, 255, 255, 255, 255}, false},
+    {54, 83, "Turn warm", DEVSERVICE_TURN_WARM, {255, 255, 255, 255, 255}, false},
+    {54, 84, "Brightness 25%", DEVSERVICE_BRIGHTNESS_25, {255, 255, 255, 255, 255}, false},
+    {54, 85, "Brightness 50%", DEVSERVICE_BRIGHTNESS_50, {255, 255, 255, 255, 255}, false},
+    {54, 86, "Brightness 75%", DEVSERVICE_BRIGHTNESS_75, {255, 255, 255, 255, 255}, false},
     {60, 21, "Start irrigation", DEVSERVICE_STATE_SWITCH, {1, 255, 255, 255, 255}, false},
     {60, 22, "Stop irrigation", DEVSERVICE_STATE_SWITCH, {0, 255, 255, 255, 255}, false},
     {60, 23, "Toggle irrigation", DEVSERVICE_STATE_SWITCH, {255, 255, 255, 255, 255}, true},

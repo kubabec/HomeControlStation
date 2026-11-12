@@ -87,6 +87,7 @@ std::vector<String> parameterizedRequests = {
 std::vector<String> parameterizedAsyncRequests = {
   "stDvstte",
   "chngdvbr",
+  "chngwctm",
   "getPageContent",
   "getNotifications",
   "lclSetupJson",
@@ -139,6 +140,7 @@ std::vector<std::pair<std::function<void(String&, WiFiClient&)>, SecurityAccessL
 std::vector<std::pair<std::function<void(String&, WiFiClient&)>, SecurityAccessLevelType>> parameterizedAsyncRequestHandlers = {
   {HomeLightHttpServer::parameterizedHandler_deviceSwitch, e_ACCESS_LEVEL_NONE},
   {HomeLightHttpServer::parameterizedHandler_deviceBrightnessChange, e_ACCESS_LEVEL_NONE},
+  {HomeLightHttpServer::parameterizedHandler_warmColdTemperatureChange, e_ACCESS_LEVEL_NONE},
   {HomeLightHttpServer::constantHandler_asyncGetPageContent, e_ACCESS_LEVEL_NONE},
   {HomeLightHttpServer::constantHandler_asyncGetNotifications, e_ACCESS_LEVEL_NONE},
   {HomeLightHttpServer::parameterizedHandler_newSetupJson, e_ACCESS_LEVEL_SERVICE_MODE},

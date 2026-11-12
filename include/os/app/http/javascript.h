@@ -171,6 +171,11 @@ let isNotificationPollingActive = 1;\
         const container = document.getElementById('container' + devId);\
         createAsyncRequestWithRenderRoomsResponse(url, container);\
     }\
+    function onWarmColdTemperatureChanged(value, devId) {\
+        var url = '/chngwctm' + parseInt(value) + 'DEV' + devId + '&';\
+        const container = document.getElementById('container' + devId);\
+        createAsyncRequestWithRenderRoomsResponse(url, container);\
+    }\
     function toggleDeviceConfig(checkbox) {\
         if (!checkbox) return;\
         var container = checkbox.closest('.device-container');\
