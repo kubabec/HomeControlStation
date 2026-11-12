@@ -640,6 +640,42 @@ bool HomeLightHttpServer::processCredentialsApiRequest(WiFiClient& client)
   return true;
 }
 
+bool HomeLightHttpServer::processLastEventApiRequest(WiFiClient& client)
+{
+  const String linkRequest = header.substring(
+      String("GET /").length(),
+      header.length() - (String(" HTTP/1.1").length() + 2));
+  if (linkRequest != "lastDigitalEvent")
+    return false;
+
+  client.println("HTTP/1.1 200 OK");
+  client.println("Content-Type: application/json; charset=UTF-8");
+  client.println("Cache-Control: no-store");
+  client.println("Connection: close");
+  client.println();
+
+  if (secAccessLevel < e_ACCESS_LEVEL_SERVICE_MODE)
+  {
+    client.println("{\"ok\":false,\"error\":\"Service access required.\"}");
+    return true;
+  }
+
+  DigitalEventOccurrence last;
+  std::any lastAny = DataContainer::getSignalValue(SIG_LAST_DIGITAL_EVENT);
+  if (const auto *value = std::any_cast<DigitalEventOccurrence>(&lastAny))
+    last = *value;
+  else
+    last = DigitalEventOccurrence{0, "", ""};
+
+  String source = last.source;
+  source.replace("\\", "\\\\");
+  source.replace("\"", "\\\"");
+  client.println("{\"LastEventId\":\"" + String((unsigned long long)last.eventId) +
+                 "\",\"LastEventSource\":\"" + source +
+                 "\",\"EventTime\":\"" + last.time + "\"}");
+  return true;
+}
+
 bool HomeLightHttpServer::processSoftwareUpdateApiRequest(WiFiClient& client)
 {
   const String linkRequest = header.substring(
@@ -788,6 +824,13 @@ void HomeLightHttpServer::handleClientRequest()
                 /* Received async request, further processing of this function must be dropped */
                 header = "";
                 client.setTimeout(10);
+                return;
+              }
+
+              if (processLastEventApiRequest(client))
+              {
+                header = "";
+                client.stop();
                 return;
               }
 
@@ -1258,6 +1301,29 @@ void HomeLightHttpServer::printConfigPage(WiFiClient& client)
 
   if(currentConfig.isRcServer){
     client.println("<div class=\"settings-menu-section\"><div class=\"settings-menu-title\">Events configuration</div>");
+    client.println("<div class=\"last-event-box\" style=\"margin:6px 0 10px;font-size:.9em\"><b>Last event:</b> <span id=\"lastEventId\">-</span> "
+                   "<span id=\"lastEventSource\"></span> <span id=\"lastEventTime\" style=\"opacity:.7\"></span></div>");
+    client.println(R"SCRIPT(<script>
+(function(){
+  let busy = false;
+  async function refreshLastEvent(){
+    if (busy || document.hidden) return;
+    busy = true;
+    try {
+      const data = await (await fetch('/lastDigitalEvent', {cache: 'no-store'})).json();
+      if (data.LastEventId !== undefined) {
+        const none = data.LastEventId === '0';
+        document.getElementById('lastEventId').textContent = none ? 'No event received yet' : data.LastEventId;
+        document.getElementById('lastEventSource').textContent = none ? '' : '(' + data.LastEventSource + ')';
+        document.getElementById('lastEventTime').textContent = none ? '' : data.EventTime;
+      }
+    } catch (e) {}
+    busy = false;
+  }
+  refreshLastEvent();
+  setInterval(refreshLastEvent, 1000);
+})();
+</script>)SCRIPT");
     client.println("<div class=\"button-link\" onclick=\"digitalBtn()\">Digital Events</div>");
     client.println("<div class=\"button-link\" onclick=\"unmappedEvents()\">Unmapped events</div>");
     client.println("<div class=\"button-link\" onclick=\"rtcEvents()\">RTC Events</div>");

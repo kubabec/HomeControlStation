@@ -3,6 +3,7 @@
 #include "generated/GeneratedDigitalEventActions.hpp"
 #include "generated/GeneratedEnablingConditions.hpp"
 #include "os/Logger.hpp"
+#include <os/app/timeMaster.hpp>
 #include <algorithm>
 
 /**
@@ -104,6 +105,7 @@ void DigitalEventReceiver::init()
     eventsQueue = {};
     pendingServiceCalls = {};
     pendingConditionalActions = {};
+    DataContainer::setSignalValue(SIG_LAST_DIGITAL_EVENT, DigitalEventOccurrence{0, "", ""});
 
     /* Read NVM data for DigitalEventReceiver application */
     uint16_t sizeOfNvm = (e_BLOCK_DIGITAL_EVENT_6 - e_BLOCK_DIGITAL_EVENT_1 + 1) * PERSISTENT_DATABLOCK_SIZE;
@@ -332,7 +334,9 @@ void DigitalEventReceiver::fireEvent(uint64_t eventId, const String &source)
     String normalizedSource = source.length() ? source.substring(0, DIGITAL_EVENT_SOURCE_MAX_LENGTH) : "Unknown";
     Logger::log("DigitalEventReceiver:// Event with ID: " + String((unsigned long long)eventId) + " fired by " + normalizedSource);
     // Push event to the queue
-    eventsQueue.push({eventId, normalizedSource});
+    DigitalEventOccurrence occurrence{eventId, normalizedSource, TimeMaster::getRtcTime().toString()};
+    eventsQueue.push(occurrence);
+    DataContainer::setSignalValue(SIG_LAST_DIGITAL_EVENT, occurrence);
 
 }
 

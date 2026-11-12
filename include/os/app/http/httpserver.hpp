@@ -5,6 +5,7 @@
 #include <map>
 #include <os/datacontainer/DataContainer.hpp>
 #include <os/app/http/HttpAsyncRequestHandler.hpp>
+#include <os/app/DigitalEvent/DigitalEventDefinitions.hpp>
 
 #define MAX_NUMBER_OF_ROOM_NAME_TRANSLATIONS 15
 /**
@@ -171,6 +172,8 @@ class HomeLightHttpServer
     static bool processParameterizedAsyncRequests(String& request, WiFiClient& client);
 
     static bool processSoftwareUpdateApiRequest(WiFiClient& client);
+    /** JSON API returning the last received digital event (LastEventId, LastEventSource, EventTime). */
+    static bool processLastEventApiRequest(WiFiClient& client);
     /** JSON API of the "change credentials for all nodes" feature (apply, status, commit, abort). */
     static bool processCredentialsApiRequest(WiFiClient& client);
 

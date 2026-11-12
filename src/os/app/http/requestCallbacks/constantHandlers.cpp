@@ -441,6 +441,7 @@ void HomeLightHttpServer::constantHandler_digitalEvents(WiFiClient &client)
       std::any_cast<std::vector<std::pair<uint64_t, DigitalEvent::Event>>>(DataContainer::getSignalValue(SIG_DIGITAL_EVNT_MAPPING));
   const auto &mappingConditions = DigitalEventReceiver::getMappingConditions();
 
+  client.println("<style>#data-table tr.event-group-start td{border-top:3px solid #888}</style>");
   client.println("\
     <table class=\"table-graphite\" id=\"data-table\" aria-describedby=\"table-desc\">\
     <thead><tr><th>Mapping ID</th><th>Event ID</th><th>Device</th><th>Action</th><th>Enabling conditions (AND)</th><th style=\"width:90px\">&nbsp;</th>\
@@ -641,7 +642,9 @@ void HomeLightHttpServer::constantHandler_digitalEvents(WiFiClient &client)
   client.println("const digitalEventDevices = [");
   for (const auto &device : descriptionVector)
   {
-    String label = device.deviceName;
+    auto roomName = roomNamesMapping.find(device.roomId);
+    String label = device.deviceName + " (" +
+                   (roomName != roomNamesMapping.end() && roomName->second.length() ? roomName->second : "Room " + String((int)device.roomId)) + ")";
     label.replace("\\", "\\\\");
     label.replace("\"", "\\\"");
     client.println("{id:" + String((int)device.deviceId) + ",type:" + String((int)device.deviceType) + ",label:\"" + label + "\"},");
@@ -746,17 +749,37 @@ void HomeLightHttpServer::constantHandler_digitalEvents(WiFiClient &client)
     return 0;
   }
 
+  /* UI only: keep rows of the same Event ID together and mark where a new Event ID group starts */
+  function regroupRows() {
+    const rows = Array.from(tbody.querySelectorAll('tr'));
+    const groups = new Map();
+    rows.forEach(row => {
+      const key = row.querySelector('.cell-event-id').value.trim();
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(row);
+    });
+    let previous = null;
+    groups.forEach(group => group.forEach((row, index) => {
+      tbody.appendChild(row);
+      row.classList.toggle('event-group-start', index === 0 && previous !== null);
+      previous = row;
+    }));
+  }
+
   Array.from(tbody.querySelectorAll('tr')).forEach(row => { fillDeviceSelect(row.querySelector('.cell-device')); fillConditionSelects(row); });
+  regroupRows();
+  tbody.addEventListener('change', event => { if (event.target.classList.contains('cell-event-id')) regroupRows(); });
   addBtn.onclick = () => {
     const row = template.content.firstElementChild.cloneNode(true);
     row.querySelector('.cell-mapping-id').value = nextMappingId();
     fillDeviceSelect(row.querySelector('.cell-device'));
     fillConditionSelects(row);
     tbody.appendChild(row);
+    regroupRows();
   };
   tbody.onclick = event => {
     const row = event.target.closest('tr');
-    if (event.target.classList.contains('error-button')) row.remove();
+    if (event.target.classList.contains('error-button')) { row.remove(); regroupRows(); }
     if (event.target.classList.contains('cell-action')) openActionPopup(row);
   };
   tbody.onchange = event => {
@@ -867,12 +890,12 @@ document.getElementById('save-conditions').onclick=()=>{
 void HomeLightHttpServer::constantHandler_unmappedEvents(WiFiClient &client)
 {
   client.println("<div class=\"wrapper\"><div class=\"header\">Unmapped events</div>");
-  client.println("<table class=\"table-graphite\" id=\"unmapped-event-table\"><thead><tr><th>Source</th><th>Event ID</th><th>&nbsp;</th></tr></thead><tbody>");
+  client.println("<table class=\"table-graphite\" id=\"unmapped-event-table\"><thead><tr><th>Time</th><th>Source</th><th>Event ID</th><th>&nbsp;</th></tr></thead><tbody>");
 
   const auto &events = DigitalEventReceiver::getUnmappedEvents();
   if (events.empty())
   {
-    client.println("<tr><td colspan=\"3\">No unmapped events have occurred during this power cycle.</td></tr>");
+    client.println("<tr><td colspan=\"4\">No unmapped events have occurred during this power cycle.</td></tr>");
   }
   for (size_t index = 0; index < events.size(); ++index)
   {
@@ -882,7 +905,7 @@ void HomeLightHttpServer::constantHandler_unmappedEvents(WiFiClient &client)
     source.replace(">", "&gt;");
     source.replace("\"", "&quot;");
     String eventId = String((unsigned long long)events[index].eventId);
-    client.println("<tr><td>" + source + "</td><td><input id=\"unmapped-event-" + String(index) +
+    client.println("<tr><td>" + events[index].time + "</td><td>" + source + "</td><td><input id=\"unmapped-event-" + String(index) +
                    "\" type=\"text\" readonly value=\"" + eventId +
                    "\"></td><td><button type=\"button\" class=\"button\" onclick=\"copyEventId('unmapped-event-" +
                    String(index) + "')\">Copy</button></td></tr>");

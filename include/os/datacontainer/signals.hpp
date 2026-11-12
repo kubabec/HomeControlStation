@@ -1,7 +1,7 @@
 #ifndef SIGNALS_H
 #define SIGNALS_H
 
-#define NUMBER_OF_SIGNALS 56
+#define NUMBER_OF_SIGNALS 57
 
 /**
  * @file include/os/datacontainer/signals.hpp
@@ -127,7 +127,9 @@ enum Signal
     /* Type: std::function<bool(uint8_t)> - TimeMaster: evaluates system enabling condition by ID (true when day time is not configured) */
     CBK_EVALUATE_SYSTEM_CONDITION,
     /* Type: std::vector<uint8_t> - IDs of system enabling conditions currently provided by TimeMaster */
-    SIG_SYSTEM_ENABLING_CONDITIONS
+    SIG_SYSTEM_ENABLING_CONDITIONS,
+    /* Type: DigitalEventOccurrence - last processed digital event (mapped or not) with source and time; empty eventId/time until first event */
+    SIG_LAST_DIGITAL_EVENT
 };
-static_assert(SIG_SYSTEM_ENABLING_CONDITIONS < NUMBER_OF_SIGNALS, "NUMBER_OF_SIGNALS too small for Signal enum");
+static_assert(SIG_LAST_DIGITAL_EVENT < NUMBER_OF_SIGNALS, "NUMBER_OF_SIGNALS too small for Signal enum");
 #endif
