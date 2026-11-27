@@ -64,7 +64,8 @@ def field_initializer(field):
     option_labels = [option["label"] for option in options]
     option_values.extend([""] * (MAX_SELECT_OPTIONS - len(option_values)))
     option_labels.extend([""] * (MAX_SELECT_OPTIONS - len(option_labels)))
-    return "{{{key}, {label}, {html_type}, {offset}, {size}, {minimum}, {maximum}, {{{option_values}}}, {{{option_labels}}}, {option_count}, {array_length}, {display_scale}, {default_value}}}".format(
+    visible = field.get("visibleWhen", {})
+    return "{{{key}, {label}, {html_type}, {offset}, {size}, {minimum}, {maximum}, {{{option_values}}}, {{{option_labels}}}, {option_count}, {array_length}, {display_scale}, {default_value}, {visible_field}, {visible_not_equals}}}".format(
         key=cpp_string(field["fieldId"]),
         label=cpp_string(field["label"]),
         html_type=cpp_string(field["htmlType"]),
@@ -78,6 +79,8 @@ def field_initializer(field):
         array_length=int(field.get("arrayLength", 0)),
         display_scale=float(field.get("displayScale", 1)),
         default_value=int(field.get("default", 0)),
+        visible_field=cpp_string(visible.get("fieldId", "")),
+        visible_not_equals=int(visible.get("notEquals", 0)),
     )
 
 
@@ -88,7 +91,7 @@ def device_initializer(description):
         raise ValueError(f"{device_type['name']}: a generated device type supports at most eight configuration fields")
 
     fields.extend([None] * (8 - len(fields)))
-    field_rows = [field_initializer(field) if field else '{"", "", "", 0, 0, 0, 0, {}, {}, 0, 0, 1, 0}' for field in fields]
+    field_rows = [field_initializer(field) if field else '{"", "", "", 0, 0, 0, 0, {}, {}, 0, 0, 1, 0, "", 0}' for field in fields]
     http_config = device_type.get("httpConfig", {})
     display_name = http_config.get("displayName", device_type["name"])
     initializer = "{{{type_id}, {name}, {enum_symbol}, {{{fields}}}, {field_count}}}".format(
@@ -138,6 +141,8 @@ struct FieldSpec
     uint8_t arrayLength;
     float displayScale;
     uint16_t defaultValue;
+    const char* visibleField;
+    int visibleNotEquals;
 };
 
 /** @brief Configuration widget metadata for one enabled device type. */
@@ -261,7 +266,10 @@ inline void emitGeneratedCustomFields(uint8_t slotNumber, uint8_t deviceType, co
         for (uint8_t field = 0; field < spec.fieldCount; ++field)
         {
             const uint16_t value = deviceType == spec.typeId ? readValue(slot, spec.fields[field]) : spec.fields[field].defaultValue;
+            if (spec.fields[field].visibleField[0] != '\0')
+                client.println("<div data-show-field=\"" + String(spec.fields[field].visibleField) + "-" + String((int)slotNumber) + "\" data-show-not=\"" + String(spec.fields[field].visibleNotEquals) + "\">");
             emitField(slotNumber, slot, spec.fields[field], value, client);
+            if (spec.fields[field].visibleField[0] != '\0') client.println("</div>");
         }
         client.println("</div>");
     }

@@ -207,6 +207,7 @@ void NetworkDriver::cyclic()
                 retryCount++;
                 if (retryCount > 5)
                 {
+                    Serial.println("NetworkDriver: UDP send failed after retries");
                     pendingToSendPackets.pop();
                     retryCount = 0;
                 }
@@ -232,6 +233,12 @@ bool NetworkDriver::send(MessageUDP &data)
 {
     if (WiFiAdapter::isConnected())
     {
+        constexpr size_t MAX_PENDING_PACKETS = 256;
+        if (pendingToSendPackets.size() >= MAX_PENDING_PACKETS)
+        {
+            Serial.println("NetworkDriver: UDP send queue full");
+            return false;
+        }
         // Logger::log("Sending data via UDP");
         // Logger::log("NetworkDriver:// Queuing UDP packet (MsgId : " + String((int)data.getId()) + ") to host " + data.getIPAddress().toString());
         pendingToSendPackets.push(std::move(data));
@@ -240,48 +247,32 @@ bool NetworkDriver::send(MessageUDP &data)
     else
     {
         Logger::log("No network connection. Sending data failed.");
+        Serial.println("NetworkDriver: no network connection");
         return false;
     }
 }
 
 bool NetworkDriver::sendBroadcast(MessageUDP &data)
 {
-    MessageUDP::IPAddr ipRef = data.getIPAddress();
-
+    if (!WiFiAdapter::isConnected())
     {
-        std::any localAny{DataContainer::getSignalValue(SIG_IP_ADDRESS)};
-        if (auto p = std::any_cast<uint32_t>(&localAny))
-        {
-            uint32_t deviceIP = *p;
-            uint8_t *ip = (uint8_t *)&deviceIP;
-
-            ipRef.octet1 = ip[0];
-            ipRef.octet2 = ip[1];
-            ipRef.octet3 = ip[2];
-
-            // Workaround for Iphone network
-            if (ip[0] != 172)
-            {
-                ipRef.octet4 = 255;
-            }
-            else
-            {
-                ipRef.octet4 = 15;
-            }
-
-            data.setIpAddress(ipRef);
-            // Logger::log("Sending broadcast to " + String((uint8_t)ipRef.octet1) +
-            // "." + String((uint8_t)ipRef.octet2) +
-            // "." + String((uint8_t)ipRef.octet3) +
-            // "." + String((uint8_t)ipRef.octet4));
-            return send(data);
-        }
-        else
-        {
-            Logger::log("Broadcasting UDP failed, no IP address available!");
-            return false;
-        }
+        Serial.println("NetworkDriver: cannot broadcast without WiFi");
+        return false;
     }
+    const IPAddress address = WiFi.localIP();
+    const IPAddress mask = WiFi.subnetMask();
+    if (address == IPAddress(0, 0, 0, 0) || mask == IPAddress(0, 0, 0, 0))
+    {
+        Serial.println("NetworkDriver: cannot broadcast without an IP address and subnet mask");
+        return false;
+    }
+    MessageUDP::IPAddr destination{
+        static_cast<uint8_t>(address[0] | static_cast<uint8_t>(~mask[0])),
+        static_cast<uint8_t>(address[1] | static_cast<uint8_t>(~mask[1])),
+        static_cast<uint8_t>(address[2] | static_cast<uint8_t>(~mask[2])),
+        static_cast<uint8_t>(address[3] | static_cast<uint8_t>(~mask[3]))};
+    data.setIpAddress(destination);
+    return send(data);
 }
 
 void NetworkDriver::mapReceivedPacketToInternalReceiver(MessageUDP &packet)

@@ -1,7 +1,7 @@
 #ifndef DEVICE_PROVIDER_H
 #define DEVICE_PROVIDER_H
 #include <Arduino.h>
-#include <os/datacontainer/DataContainer.hpp>
+#include <os/datacontainer/datacontainer.hpp>
 #include <map>
 #include <any>
 #include <functional>
@@ -171,6 +171,8 @@ public:
         DeviceServicesType serviceType,
         ServiceParameters_set1 param
     );
+    static ServiceRequestErrorCode serviceOwned(
+        uint8_t deviceId, DeviceServicesType serviceType, ServiceParameters_set1 param, const void *owner);
 
     /**
      * Executes a service call with a dual-parameter payload.

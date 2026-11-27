@@ -53,7 +53,8 @@ bool RequestProcessor::processReqest(RcRequest& newReqest, MessageUDP::IPAddr ta
             // Logger::log("Sending new request with ID "+String((int)currentRequest.getRequestId()));
             // currentRequest.print();
             /* Send UDP data */
-            NetworkDriver::send(message);
+            if (targetNodeIp == NETWORK_BROADCAST) NetworkDriver::sendBroadcast(message);
+            else NetworkDriver::send(message);
 
             // Logger::log("Message sent");
             /* Increment request send counter for further entries of this function */
@@ -90,7 +91,8 @@ bool RequestProcessor::processReqest(RcRequest& newReqest, MessageUDP::IPAddr ta
                 currentRequest.toByteArray(dataBuffer, reqestSize);
                 
                 if(message.pushData((byte*)(dataBuffer),reqestSize)){
-                    NetworkDriver::send(message);
+                    if (targetNodeIp == NETWORK_BROADCAST) NetworkDriver::sendBroadcast(message);
+                    else NetworkDriver::send(message);
                     lastSendTime = millis();
                 }
                 else{

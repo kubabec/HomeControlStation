@@ -32,6 +32,8 @@ struct FieldSpec
     uint8_t arrayLength;
     float displayScale;
     uint16_t defaultValue;
+    const char* visibleField;
+    int visibleNotEquals;
 };
 
 /** @brief Configuration widget metadata for one enabled device type. */
@@ -128,68 +130,78 @@ inline void emitField(uint8_t slotNumber, const DeviceConfigSlotType& slot, cons
 }
 
 inline const DeviceTypeSpec kKnownDeviceTypeWidgetSpecs[] = {
-    {60, "Garden irrigation controller", "type_GARDEN_IRRIGATION", {{"nozzle1Pin", "Nozzle 1 GPIO", "gpio-select", 0, 1, 0, 48, {"", "", "", "", "", ""}, {"", "", "", "", "", ""}, 0, 0, 1.0, 0},
-        {"nozzle2Pin", "Nozzle 2 GPIO", "gpio-select", 1, 1, 0, 48, {"", "", "", "", "", ""}, {"", "", "", "", "", ""}, 0, 0, 1.0, 0},
-        {"outputsActiveHigh", "Relay polarity", "select", 2, 1, 0, 255, {"1", "0", "", "", "", ""}, {"Active HIGH", "Active LOW", "", "", "", ""}, 2, 0, 1.0, 0},
-        {"sensorEnabled", "DHT22 sensor connected", "checkbox", 7, 1, 0, 255, {"", "", "", "", "", ""}, {"", "", "", "", "", ""}, 0, 0, 1.0, 0},
-        {"wateringDurationSeconds", "Default watering duration [s]", "number", 3, 2, 1, 3600, {"", "", "", "", "", ""}, {"", "", "", "", "", ""}, 0, 0, 1.0, 0},
-        {"dryThreshold", "Dry threshold [%]", "number", 5, 1, 0, 100, {"", "", "", "", "", ""}, {"", "", "", "", "", ""}, 0, 0, 1.0, 0},
-        {"wetThreshold", "Wet threshold [%]", "number", 6, 1, 0, 100, {"", "", "", "", "", ""}, {"", "", "", "", "", ""}, 0, 0, 1.0, 0},
-        {"", "", "", 0, 0, 0, 0, {}, {}, 0, 0, 1, 0}}, 7},
-    #ifdef LED_STRIP_SUPPORTED
-    {44, "LedStrip", "type_LED_STRIP", {{"ledsCount", "LEDs num.", "number", 0, 2, 1, 255, {"", "", "", "", "", ""}, {"", "", "", "", "", ""}, 0, 0, 1.0, 0},
-        {"ledsSideFlip", "Sides flip", "select", 2, 1, 0, 255, {"0", "1", "", "", "", ""}, {"Not inversed", "Inversed", "", "", "", ""}, 2, 0, 1.0, 0},
-        {"curLim", "Current limiter", "range", 3, 1, 15, 254, {"", "", "", "", "", ""}, {"", "", "", "", "", ""}, 0, 0, 1.0, 0},
-        {"colorOrder", "Color order", "select", 4, 1, 0, 255, {"0", "1", "2", "3", "4", "5"}, {"Default (GRB)", "RGB", "BRG", "RBG", "GBR", "BGR"}, 6, 0, 1.0, 0},
-        {"", "", "", 0, 0, 0, 0, {}, {}, 0, 0, 1, 0},
-        {"", "", "", 0, 0, 0, 0, {}, {}, 0, 0, 1, 0},
-        {"", "", "", 0, 0, 0, 0, {}, {}, 0, 0, 1, 0},
-        {"", "", "", 0, 0, 0, 0, {}, {}, 0, 0, 1, 0}}, 4},
+    {60, "Garden irrigation controller", "type_GARDEN_IRRIGATION", {{"nozzle1Pin", "Nozzle 1 GPIO", "gpio-select", 0, 1, 0, 48, {"", "", "", "", "", ""}, {"", "", "", "", "", ""}, 0, 0, 1.0, 0, "", 0},
+        {"nozzle2Pin", "Nozzle 2 GPIO", "gpio-select", 1, 1, 0, 48, {"", "", "", "", "", ""}, {"", "", "", "", "", ""}, 0, 0, 1.0, 0, "", 0},
+        {"outputsActiveHigh", "Relay polarity", "select", 2, 1, 0, 255, {"1", "0", "", "", "", ""}, {"Active HIGH", "Active LOW", "", "", "", ""}, 2, 0, 1.0, 0, "", 0},
+        {"sensorEnabled", "DHT22 sensor connected", "checkbox", 7, 1, 0, 255, {"", "", "", "", "", ""}, {"", "", "", "", "", ""}, 0, 0, 1.0, 0, "", 0},
+        {"wateringDurationSeconds", "Default watering duration [s]", "number", 3, 2, 1, 3600, {"", "", "", "", "", ""}, {"", "", "", "", "", ""}, 0, 0, 1.0, 0, "", 0},
+        {"dryThreshold", "Dry threshold [%]", "number", 5, 1, 0, 100, {"", "", "", "", "", ""}, {"", "", "", "", "", ""}, 0, 0, 1.0, 0, "", 0},
+        {"wetThreshold", "Wet threshold [%]", "number", 6, 1, 0, 100, {"", "", "", "", "", ""}, {"", "", "", "", "", ""}, 0, 0, 1.0, 0, "", 0},
+        {"", "", "", 0, 0, 0, 0, {}, {}, 0, 0, 1, 0, "", 0}}, 7},
+    #ifdef HUMAN_PRESENCE_SENSOR_SUPPORTED
+    {55, "HumanPresenceSensor", "type_HUMAN_PRESENCE_SENSOR", {{"presenceMode", "Connection mode (Pin: OT2 or UART RX)", "select", 0, 1, 0, 255, {"0", "1", "2", "", "", ""}, {"GPIO OT2 (radar configured externally)", "UART 1", "UART 2", "", "", ""}, 3, 0, 1.0, 0, "", 0},
+        {"presenceTx", "UART TX GPIO (to radar RX)", "gpio-select", 1, 1, 1, 48, {"", "", "", "", "", ""}, {"", "", "", "", "", ""}, 0, 0, 1.0, 2, "presenceMode", 0},
+        {"presenceGone", "Human gone delay after radar absence [s]", "number", 2, 2, 0, 65535, {"", "", "", "", "", ""}, {"", "", "", "", "", ""}, 0, 0, 1.0, 30, "", 0},
+        {"presenceNear", "UART nearest gate (~0.7 m/gate)", "number", 4, 1, 0, 15, {"", "", "", "", "", ""}, {"", "", "", "", "", ""}, 0, 0, 1.0, 0, "presenceMode", 0},
+        {"presenceFar", "UART farthest gate (~0.7 m/gate)", "number", 5, 1, 1, 16, {"", "", "", "", "", ""}, {"", "", "", "", "", ""}, 0, 0, 1.0, 4, "presenceMode", 0},
+        {"", "", "", 0, 0, 0, 0, {}, {}, 0, 0, 1, 0, "", 0},
+        {"", "", "", 0, 0, 0, 0, {}, {}, 0, 0, 1, 0, "", 0},
+        {"", "", "", 0, 0, 0, 0, {}, {}, 0, 0, 1, 0, "", 0}}, 5},
     #endif
-    {43, "OnOff", "type_ONOFFDEVICE", {{"brightnessSupported", "Brightness support", "select", 0, 1, 0, 255, {"0", "1", "", "", "", ""}, {"No", "Yes", "", "", "", ""}, 2, 0, 1.0, 1},
-        {"activationState", "Active state", "select", 1, 1, 0, 255, {"0", "1", "", "", "", ""}, {"LOW (0)", "HIGH (1)", "", "", "", ""}, 2, 0, 1.0, 0},
-        {"pwmMin", "Min PWM", "range", 2, 1, 0, 255, {"", "", "", "", "", ""}, {"", "", "", "", "", ""}, 0, 0, 1.0, 0},
-        {"pwmMax", "Max PWM", "range", 3, 1, 0, 255, {"", "", "", "", "", ""}, {"", "", "", "", "", ""}, 0, 0, 1.0, 0},
-        {"", "", "", 0, 0, 0, 0, {}, {}, 0, 0, 1, 0},
-        {"", "", "", 0, 0, 0, 0, {}, {}, 0, 0, 1, 0},
-        {"", "", "", 0, 0, 0, 0, {}, {}, 0, 0, 1, 0},
-        {"", "", "", 0, 0, 0, 0, {}, {}, 0, 0, 1, 0}}, 4},
     #ifdef LED_STRIP_SUPPORTED
-    {53, "Segmented LED strip", "type_SEGMENTED_LED_STRIP", {{"ledsCount", "Total LEDs (sum of segments)", "number", 0, 2, 1, 2040, {"", "", "", "", "", ""}, {"", "", "", "", "", ""}, 0, 0, 1.0, 0},
-        {"curLim", "Current limiter", "range", 2, 1, 15, 254, {"", "", "", "", "", ""}, {"", "", "", "", "", ""}, 0, 0, 1.0, 0},
-        {"colorOrder", "Color order", "select", 3, 1, 0, 255, {"0", "1", "2", "3", "4", "5"}, {"Default (GRB)", "RGB", "BRG", "RBG", "GBR", "BGR"}, 6, 0, 1.0, 0},
-        {"segCount", "Segments (max 8, SuperMini 4)", "number", 4, 1, 1, 8, {"", "", "", "", "", ""}, {"", "", "", "", "", ""}, 0, 0, 1.0, 1},
-        {"segLayout", "Segments", "segment-layout", 5, 9, 0, 255, {"", "", "", "", "", ""}, {"", "", "", "", "", ""}, 0, 8, 1.0, 0},
-        {"", "", "", 0, 0, 0, 0, {}, {}, 0, 0, 1, 0},
-        {"", "", "", 0, 0, 0, 0, {}, {}, 0, 0, 1, 0},
-        {"", "", "", 0, 0, 0, 0, {}, {}, 0, 0, 1, 0}}, 5},
+    {44, "LedStrip", "type_LED_STRIP", {{"ledsCount", "LEDs num.", "number", 0, 2, 1, 255, {"", "", "", "", "", ""}, {"", "", "", "", "", ""}, 0, 0, 1.0, 0, "", 0},
+        {"ledsSideFlip", "Sides flip", "select", 2, 1, 0, 255, {"0", "1", "", "", "", ""}, {"Not inversed", "Inversed", "", "", "", ""}, 2, 0, 1.0, 0, "", 0},
+        {"curLim", "Current limiter", "range", 3, 1, 15, 254, {"", "", "", "", "", ""}, {"", "", "", "", "", ""}, 0, 0, 1.0, 0, "", 0},
+        {"colorOrder", "Color order", "select", 4, 1, 0, 255, {"0", "1", "2", "3", "4", "5"}, {"Default (GRB)", "RGB", "BRG", "RBG", "GBR", "BGR"}, 6, 0, 1.0, 0, "", 0},
+        {"", "", "", 0, 0, 0, 0, {}, {}, 0, 0, 1, 0, "", 0},
+        {"", "", "", 0, 0, 0, 0, {}, {}, 0, 0, 1, 0, "", 0},
+        {"", "", "", 0, 0, 0, 0, {}, {}, 0, 0, 1, 0, "", 0},
+        {"", "", "", 0, 0, 0, 0, {}, {}, 0, 0, 1, 0, "", 0}}, 4},
+    #endif
+    {43, "OnOff", "type_ONOFFDEVICE", {{"brightnessSupported", "Brightness support", "select", 0, 1, 0, 255, {"0", "1", "", "", "", ""}, {"No", "Yes", "", "", "", ""}, 2, 0, 1.0, 1, "", 0},
+        {"activationState", "Active state", "select", 1, 1, 0, 255, {"0", "1", "", "", "", ""}, {"LOW (0)", "HIGH (1)", "", "", "", ""}, 2, 0, 1.0, 0, "", 0},
+        {"pwmMin", "Min PWM", "range", 2, 1, 0, 255, {"", "", "", "", "", ""}, {"", "", "", "", "", ""}, 0, 0, 1.0, 0, "", 0},
+        {"pwmMax", "Max PWM", "range", 3, 1, 0, 255, {"", "", "", "", "", ""}, {"", "", "", "", "", ""}, 0, 0, 1.0, 0, "", 0},
+        {"", "", "", 0, 0, 0, 0, {}, {}, 0, 0, 1, 0, "", 0},
+        {"", "", "", 0, 0, 0, 0, {}, {}, 0, 0, 1, 0, "", 0},
+        {"", "", "", 0, 0, 0, 0, {}, {}, 0, 0, 1, 0, "", 0},
+        {"", "", "", 0, 0, 0, 0, {}, {}, 0, 0, 1, 0, "", 0}}, 4},
+    #ifdef LED_STRIP_SUPPORTED
+    {53, "Segmented LED strip", "type_SEGMENTED_LED_STRIP", {{"ledsCount", "Total LEDs (sum of segments)", "number", 0, 2, 1, 2040, {"", "", "", "", "", ""}, {"", "", "", "", "", ""}, 0, 0, 1.0, 0, "", 0},
+        {"curLim", "Current limiter", "range", 2, 1, 15, 254, {"", "", "", "", "", ""}, {"", "", "", "", "", ""}, 0, 0, 1.0, 0, "", 0},
+        {"colorOrder", "Color order", "select", 3, 1, 0, 255, {"0", "1", "2", "3", "4", "5"}, {"Default (GRB)", "RGB", "BRG", "RBG", "GBR", "BGR"}, 6, 0, 1.0, 0, "", 0},
+        {"segCount", "Segments (max 8, SuperMini 4)", "number", 4, 1, 1, 8, {"", "", "", "", "", ""}, {"", "", "", "", "", ""}, 0, 0, 1.0, 1, "", 0},
+        {"segLayout", "Segments", "segment-layout", 5, 9, 0, 255, {"", "", "", "", "", ""}, {"", "", "", "", "", ""}, 0, 8, 1.0, 0, "", 0},
+        {"", "", "", 0, 0, 0, 0, {}, {}, 0, 0, 1, 0, "", 0},
+        {"", "", "", 0, 0, 0, 0, {}, {}, 0, 0, 1, 0, "", 0},
+        {"", "", "", 0, 0, 0, 0, {}, {}, 0, 0, 1, 0, "", 0}}, 5},
     #endif
     #ifdef TEMP_SENSOR_SUPPORTED
-    {45, "TempSensor", "type_TEMP_SENSOR", {{"", "", "", 0, 0, 0, 0, {}, {}, 0, 0, 1, 0},
-        {"", "", "", 0, 0, 0, 0, {}, {}, 0, 0, 1, 0},
-        {"", "", "", 0, 0, 0, 0, {}, {}, 0, 0, 1, 0},
-        {"", "", "", 0, 0, 0, 0, {}, {}, 0, 0, 1, 0},
-        {"", "", "", 0, 0, 0, 0, {}, {}, 0, 0, 1, 0},
-        {"", "", "", 0, 0, 0, 0, {}, {}, 0, 0, 1, 0},
-        {"", "", "", 0, 0, 0, 0, {}, {}, 0, 0, 1, 0},
-        {"", "", "", 0, 0, 0, 0, {}, {}, 0, 0, 1, 0}}, 0},
+    {45, "TempSensor", "type_TEMP_SENSOR", {{"", "", "", 0, 0, 0, 0, {}, {}, 0, 0, 1, 0, "", 0},
+        {"", "", "", 0, 0, 0, 0, {}, {}, 0, 0, 1, 0, "", 0},
+        {"", "", "", 0, 0, 0, 0, {}, {}, 0, 0, 1, 0, "", 0},
+        {"", "", "", 0, 0, 0, 0, {}, {}, 0, 0, 1, 0, "", 0},
+        {"", "", "", 0, 0, 0, 0, {}, {}, 0, 0, 1, 0, "", 0},
+        {"", "", "", 0, 0, 0, 0, {}, {}, 0, 0, 1, 0, "", 0},
+        {"", "", "", 0, 0, 0, 0, {}, {}, 0, 0, 1, 0, "", 0},
+        {"", "", "", 0, 0, 0, 0, {}, {}, 0, 0, 1, 0, "", 0}}, 0},
     #endif
-    {54, "WarmColdLedStrip", "type_WARMCOLDLEDSTRIP", {{"brightnessSupported", "Brightness support", "select", 0, 1, 0, 255, {"1", "", "", "", "", ""}, {"Yes", "", "", "", "", ""}, 1, 0, 1.0, 1},
-        {"warmActivationState", "Warm channel activation", "select", 1, 1, 0, 255, {"0", "1", "", "", "", ""}, {"Active LOW (ON at LOW)", "Active HIGH (ON at HIGH)", "", "", "", ""}, 2, 0, 1.0, 0},
-        {"coldActivationState", "Cold channel activation", "select", 2, 1, 0, 255, {"0", "1", "", "", "", ""}, {"Active LOW (ON at LOW)", "Active HIGH (ON at HIGH)", "", "", "", ""}, 2, 0, 1.0, 0},
-        {"pwmWarmMin", "Warm Min PWM", "range", 3, 1, 0, 255, {"", "", "", "", "", ""}, {"", "", "", "", "", ""}, 0, 0, 1.0, 0},
-        {"pwmWarmMax", "Warm Max PWM", "range", 4, 1, 0, 255, {"", "", "", "", "", ""}, {"", "", "", "", "", ""}, 0, 0, 1.0, 255},
-        {"pwmColdMin", "Cold Min PWM", "range", 5, 1, 0, 255, {"", "", "", "", "", ""}, {"", "", "", "", "", ""}, 0, 0, 1.0, 0},
-        {"pwmColdMax", "Cold Max PWM", "range", 6, 1, 0, 255, {"", "", "", "", "", ""}, {"", "", "", "", "", ""}, 0, 0, 1.0, 255},
-        {"coldPin", "Cold Pin Number", "gpio-select", 7, 1, 1, 48, {"", "", "", "", "", ""}, {"", "", "", "", "", ""}, 0, 0, 1.0, 17}}, 8},
-    {50, "WindowDoorSensor", "type_WINDOW_DOOR_SENSOR", {{"contactClosedLevel", "Closed contact level", "select", 0, 1, 0, 255, {"0", "1", "", "", "", ""}, {"LOW = closed", "HIGH = closed", "", "", "", ""}, 2, 0, 1.0, 0},
-        {"contactPullup", "Input mode", "select", 1, 1, 0, 255, {"0", "1", "", "", "", ""}, {"External bias", "Internal pull-up", "", "", "", ""}, 2, 0, 1.0, 1},
-        {"contactDebounce", "Debounce [ms]", "number", 2, 2, 10, 5000, {"", "", "", "", "", ""}, {"", "", "", "", "", ""}, 0, 0, 1.0, 50},
-        {"", "", "", 0, 0, 0, 0, {}, {}, 0, 0, 1, 0},
-        {"", "", "", 0, 0, 0, 0, {}, {}, 0, 0, 1, 0},
-        {"", "", "", 0, 0, 0, 0, {}, {}, 0, 0, 1, 0},
-        {"", "", "", 0, 0, 0, 0, {}, {}, 0, 0, 1, 0},
-        {"", "", "", 0, 0, 0, 0, {}, {}, 0, 0, 1, 0}}, 3},
+    {54, "WarmColdLedStrip", "type_WARMCOLDLEDSTRIP", {{"brightnessSupported", "Brightness support", "select", 0, 1, 0, 255, {"1", "", "", "", "", ""}, {"Yes", "", "", "", "", ""}, 1, 0, 1.0, 1, "", 0},
+        {"warmActivationState", "Warm channel activation", "select", 1, 1, 0, 255, {"0", "1", "", "", "", ""}, {"Active LOW (ON at LOW)", "Active HIGH (ON at HIGH)", "", "", "", ""}, 2, 0, 1.0, 0, "", 0},
+        {"coldActivationState", "Cold channel activation", "select", 2, 1, 0, 255, {"0", "1", "", "", "", ""}, {"Active LOW (ON at LOW)", "Active HIGH (ON at HIGH)", "", "", "", ""}, 2, 0, 1.0, 0, "", 0},
+        {"pwmWarmMin", "Warm Min PWM", "range", 3, 1, 0, 255, {"", "", "", "", "", ""}, {"", "", "", "", "", ""}, 0, 0, 1.0, 0, "", 0},
+        {"pwmWarmMax", "Warm Max PWM", "range", 4, 1, 0, 255, {"", "", "", "", "", ""}, {"", "", "", "", "", ""}, 0, 0, 1.0, 255, "", 0},
+        {"pwmColdMin", "Cold Min PWM", "range", 5, 1, 0, 255, {"", "", "", "", "", ""}, {"", "", "", "", "", ""}, 0, 0, 1.0, 0, "", 0},
+        {"pwmColdMax", "Cold Max PWM", "range", 6, 1, 0, 255, {"", "", "", "", "", ""}, {"", "", "", "", "", ""}, 0, 0, 1.0, 255, "", 0},
+        {"coldPin", "Cold Pin Number", "gpio-select", 7, 1, 1, 48, {"", "", "", "", "", ""}, {"", "", "", "", "", ""}, 0, 0, 1.0, 17, "", 0}}, 8},
+    {50, "WindowDoorSensor", "type_WINDOW_DOOR_SENSOR", {{"contactClosedLevel", "Closed contact level", "select", 0, 1, 0, 255, {"0", "1", "", "", "", ""}, {"LOW = closed", "HIGH = closed", "", "", "", ""}, 2, 0, 1.0, 0, "", 0},
+        {"contactPullup", "Input mode", "select", 1, 1, 0, 255, {"0", "1", "", "", "", ""}, {"External bias", "Internal pull-up", "", "", "", ""}, 2, 0, 1.0, 1, "", 0},
+        {"contactDebounce", "Debounce [ms]", "number", 2, 2, 10, 5000, {"", "", "", "", "", ""}, {"", "", "", "", "", ""}, 0, 0, 1.0, 50, "", 0},
+        {"", "", "", 0, 0, 0, 0, {}, {}, 0, 0, 1, 0, "", 0},
+        {"", "", "", 0, 0, 0, 0, {}, {}, 0, 0, 1, 0, "", 0},
+        {"", "", "", 0, 0, 0, 0, {}, {}, 0, 0, 1, 0, "", 0},
+        {"", "", "", 0, 0, 0, 0, {}, {}, 0, 0, 1, 0, "", 0},
+        {"", "", "", 0, 0, 0, 0, {}, {}, 0, 0, 1, 0, "", 0}}, 3},
 };
 
 /** @brief Emits the device type selector for one NVM configuration slot. */
@@ -216,7 +228,10 @@ inline void emitGeneratedCustomFields(uint8_t slotNumber, uint8_t deviceType, co
         for (uint8_t field = 0; field < spec.fieldCount; ++field)
         {
             const uint16_t value = deviceType == spec.typeId ? readValue(slot, spec.fields[field]) : spec.fields[field].defaultValue;
+            if (spec.fields[field].visibleField[0] != '\0')
+                client.println("<div data-show-field=\"" + String(spec.fields[field].visibleField) + "-" + String((int)slotNumber) + "\" data-show-not=\"" + String(spec.fields[field].visibleNotEquals) + "\">");
             emitField(slotNumber, slot, spec.fields[field], value, client);
+            if (spec.fields[field].visibleField[0] != '\0') client.println("</div>");
         }
         client.println("</div>");
     }

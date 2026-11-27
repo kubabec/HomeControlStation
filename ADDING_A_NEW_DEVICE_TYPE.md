@@ -665,6 +665,8 @@ Important details:
 - `default` supplies the generated control value when the slot currently stores a different/unknown device type. It prevents zero-filled fresh slots from submitting invalid values. The value is not persistent until the user saves the form, and an existing slot of the same type continues to display its stored bytes.
 - `zeroMeans` remains descriptive metadata; it does not alter rendering or validation.
 - `mustEqual` copies bytes from the named source field during browser save. This is useful for a hidden safety copy.
+- `visibleWhen` can reference another generated field by `fieldId` and a `notEquals` value to hide a mode-specific field. `validateWhen` and `claimWhen` accept a custom-byte `offset` and `equals` or `notEquals` for mode-dependent validation and GPIO claims; hidden fields are still encoded.
+- `implementation.uartResource.offset` identifies a custom byte whose values 1 and 2 claim exclusive hardware UARTs and whose value 0 claims none. Device-specific validation must reject other values and reserve the pins used by the UART.
 - Gaps are allowed and saved as zero.
 - The registry generator rejects configuration fields extending beyond byte 19 and ordinary overlaps. Still keep a byte-layout table because C++ offsets cannot be inferred or verified automatically.
 

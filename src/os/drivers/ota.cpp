@@ -2,6 +2,8 @@
 #include "os/datacontainer/DataContainer.hpp"
 #include "os/Logger.hpp"
 #include "os/drivers/softwareupdater.hpp"
+#include <Update.h>
+#include <esp_ota_ops.h>
 
 #ifdef SUPERMINI
 #include <WiFi.h>
@@ -23,6 +25,16 @@ void OTA::init(const String hostname, const String password)
 
     // No authentication by default
     ArduinoOTA.setPassword(password.c_str());
+    ArduinoOTA.setRebootOnSuccess(false);
+
+    const esp_partition_t *running = esp_ota_get_running_partition();
+    const esp_partition_t *next = esp_ota_get_next_update_partition(nullptr);
+    if (running)
+        Serial.printf("ArduinoOTA running partition: %s (%u bytes)\n", running->label, static_cast<unsigned>(running->size));
+    if (next)
+        Serial.printf("ArduinoOTA next partition: %s (%u bytes)\n", next->label, static_cast<unsigned>(next->size));
+    else
+        Serial.println("ArduinoOTA: no inactive application partition");
 
     ArduinoOTA.onStart([]() {
         // Disable watchdog to avoid reset during OTA
@@ -46,7 +58,10 @@ void OTA::init(const String hostname, const String password)
         Serial.printf("Progress: %u%%\r", (progress / (total / 100)));
     });
     ArduinoOTA.onError([](ota_error_t error) {
-        Serial.printf("Error[%u]: ", error);
+        Serial.printf("ArduinoOTA error[%u]", error);
+        if (error == OTA_BEGIN_ERROR || error == OTA_END_ERROR)
+            Serial.printf(": %s", Update.errorString());
+        Serial.println();
         if (error == OTA_AUTH_ERROR)
             Logger::log("Auth Failed");
         else if (error == OTA_BEGIN_ERROR)

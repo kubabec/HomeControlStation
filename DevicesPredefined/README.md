@@ -18,6 +18,7 @@ The active catalog is [../include/devices](../include/devices). It always contai
 | `SegmentedLedStripWS2812` | Room device | One WS2812 strip split into up to 8 independent segments (4 on SuperMini), per-segment colors, animations, flip and live animation; no saved presets | `LedStrip` and a correctly powered WS2812-compatible strip |
 | `WindowBlinder` | Room device | Interlocked Open/Stop/Close, optional endpoints, estimated position, travel timeouts | Interlocked reversible motor driver |
 | `WindowDoorSensor` | Room sensor | Debounced dry-contact open/closed state | Reed switch, microswitch, or isolated contact |
+| `HumanPresenceSensor` | Room sensor | Radar presence and delayed absence events | 3.3 V HLK-LD2410S; optional hardware UART |
 | `Gate` | Room device | One/two-motor Open/Stop/Close, endpoint inputs, direction interlock, travel timeout | Certified isolated gate controller |
 | `AquariumController` | Room device | NTC temperature, heater thermostat, low-water cutoff, light and filter | 10 kΩ B3950 divider and isolated load drivers |
 
@@ -60,6 +61,7 @@ platformio run
 | `SegmentedLedStripWS2812` | `LedStrip` |
 | `WindowBlinder` | none; requires an interlocked two-direction motor driver |
 | `WindowDoorSensor` | none; requires a dry contact/reed switch |
+| `HumanPresenceSensor` | none; requires an HLK-LD2410S; UART mode uses UART 1 or 2 |
 | `Gate` | none; requires certified, isolated gate motor controls |
 | `AquariumController` | none; requires a 10k B3950 NTC divider and isolated load drivers |
 
@@ -95,6 +97,7 @@ Each package has its own `README.md` with wiring, configuration, limitations, an
 
 - [WindowBlinder](WindowBlinder/README.md) — reversible blind/shutter motor, optional endpoints, position estimate, and travel timeouts.
 - [WindowDoorSensor](WindowDoorSensor/README.md) — debounced open/closed magnetic or dry contact.
+- [HumanPresenceSensor](HumanPresenceSensor/README.md) — LD2410S presence and delayed absence events.
 - [Gate](Gate/README.md) — one- or two-motor gate commands, endpoints, interlock delay, and travel timeout.
 - [AquariumController](AquariumController/README.md) — NTC temperature sensing, heater thermostat, low-water cutoff, light, and filter.
 

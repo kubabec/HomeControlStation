@@ -16,6 +16,8 @@ ServiceRequestErrorCode RemoteDevicesManager::currentRequestRespErrorCode;
 uint8_t RemoteDevicesManager::awaitingResponseId = 255;
 
 ServiceParameters_set3 localCopyOfLastActiveRequestParamSet3;
+ServiceParameters_set1 localCopyOfLastActiveRequestParamSet1;
+const void *lastSet1RequestOwner = nullptr;
 ServiceOverloadingFunction localCopyOfLastOverloading = serviceCall_INVALID;
 
 const uint8_t NVM_VALID_FLAG = 0xC4;
@@ -105,6 +107,11 @@ void RemoteDevicesManager::init()
             [](uint8_t deviceId, DeviceServicesType request, ServiceParameters_set3 params)
         {
             return RemoteDevicesManager::service(deviceId, request, params);
+        },
+        .serviceCall_set1_owned =
+            [](uint8_t deviceId, DeviceServicesType request, ServiceParameters_set1 params, const void *owner)
+        {
+            return RemoteDevicesManager::serviceOwned(deviceId, request, params, owner);
         }};
 
     /* Push prepared service API to DataContainer */
@@ -506,6 +513,12 @@ ServiceRequestErrorCode RemoteDevicesManager::service(
     DeviceServicesType serviceType,
     ServiceParameters_set1 param)
 {
+    return serviceOwned(deviceId, serviceType, param, nullptr);
+}
+
+ServiceRequestErrorCode RemoteDevicesManager::serviceOwned(
+    uint8_t deviceId, DeviceServicesType serviceType, ServiceParameters_set1 param, const void *owner)
+{
     /* Check if RDM is capable to receive new request */
     if (requestProcessingState == RDM_NO_REQUEST)
     {
@@ -533,6 +546,8 @@ ServiceRequestErrorCode RemoteDevicesManager::service(
                     .deviceId = deviceId,
                     .serviceName = serviceType,
                     .overloading = serviceCall_1};
+                localCopyOfLastActiveRequestParamSet1 = param;
+                lastSet1RequestOwner = owner;
 
                 /* Change request processing state to IN PROGRESS, this state will be
                 set back to RDM_REQUEST_COMPLETED in response reception callback, when it will arrive */
@@ -553,7 +568,13 @@ ServiceRequestErrorCode RemoteDevicesManager::service(
             .deviceId = deviceId,
             .serviceName = serviceType,
             .overloading = serviceCall_1};
-        if (!(receivedRequestFingerprint == currentRequestFingerprint))
+        if (!(receivedRequestFingerprint == currentRequestFingerprint) ||
+            owner != lastSet1RequestOwner ||
+           param.a != localCopyOfLastActiveRequestParamSet1.a ||
+           param.b != localCopyOfLastActiveRequestParamSet1.b ||
+           param.c != localCopyOfLastActiveRequestParamSet1.c ||
+           param.d != localCopyOfLastActiveRequestParamSet1.d ||
+           param.e != localCopyOfLastActiveRequestParamSet1.e)
         {
             /* When we received another request, when currently something else
             is waiting for the response, we must reject the new caller by returning BUSY */
@@ -719,7 +740,8 @@ ServiceRequestErrorCode RemoteDevicesManager::service(
             .deviceId = deviceId,
             .serviceName = serviceType,
             .overloading = serviceCall_3};
-        if (!(receivedRequestFingerprint == currentRequestFingerprint))
+        if (!(receivedRequestFingerprint == currentRequestFingerprint) ||
+           param.buff != localCopyOfLastActiveRequestParamSet3.buff)
         {
             /* When we received another request, when currently something else
             is waiting for the response, we must reject the new caller by returning BUSY */

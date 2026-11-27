@@ -104,7 +104,7 @@ void WarmColdLedStrip::changeBrightness(int requestedBrightness)
 
     brightnessAnimationHandler();
     const bool wasOn = isOn;
-    lastBrightnessBeforeOff = requestedBrightness;
+    if (requestedBrightness > 0) lastBrightnessBeforeOff = requestedBrightness;
     isOn = requestedBrightness > 0;
     startAnimation(requestedBrightness, (!wasOn || !isOn) ? powerAnimationTimeMS : brightnessAnimationTimeMS);
 
@@ -433,7 +433,7 @@ ServiceRequestErrorCode WarmColdLedStrip::service(DeviceServicesType serviceType
             // Restore last brightness and color temp from ExtendedMemory
             if (extendedMemoryPtr[0] <= 100 && extendedMemoryPtr[1] <= 100)
             {
-                lastBrightnessBeforeOff = extendedMemoryPtr[0];
+                if (extendedMemoryPtr[0] > 0) lastBrightnessBeforeOff = extendedMemoryPtr[0];
                 lastColorTempBeforeOff = extendedMemoryPtr[1];
                 currentColorTemp = lastColorTempBeforeOff;
             }

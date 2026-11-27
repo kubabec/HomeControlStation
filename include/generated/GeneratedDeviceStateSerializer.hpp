@@ -115,6 +115,16 @@ inline String serialize(const DeviceDescription& description)
             result += String((int)description.customBytes[9]);
             break;
         }
+    #ifdef HUMAN_PRESENCE_SENSOR_SUPPORTED
+    case type_HUMAN_PRESENCE_SENSOR:
+        {
+            result += ",\"occupied\":";
+            result += String((int)description.customBytes[0]);
+            result += ",\"available\":";
+            result += String((int)description.customBytes[2]);
+            break;
+        }
+    #endif
     case type_GARDEN_IRRIGATION:
         {
             result += ",\"sensorError\":";

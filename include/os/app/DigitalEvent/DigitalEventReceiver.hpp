@@ -5,38 +5,41 @@
 #include <os/app/DigitalEvent/DigitalEventDefinitions.hpp>
 #include <vector>
 #include <queue>
+#include <list>
 /**
  * @struct ServiceCallData
  * @brief Captures a device action that should be triggered when a digital event is received.
  */
 
-struct ServiceCallData
+struct DigitalEventActionStatus
 {
-    /**
-    * Target device identifier that should receive the service call.
-     */
+    uint32_t sequence = 0;
+    uint64_t eventId = 0;
+    uint8_t mappingId = 0;
     uint32_t deviceId = 0;
-
-    /**
-     * Service to invoke on the target entity.
-     */
-    DeviceServicesType serviceType;
-
-    /**
-     * Parameter payload passed to the service call.
-     */
-    ServiceParameters_set1 parameters;
+    String time;
+    String state;
+    int result = -1;
 };
 
-struct PendingConditionalAction
+struct PendingDigitalEventAction
 {
     DigitalEvent::Event action{};
+    uint32_t sequence = 0;
     uint8_t conditionIds[DigitalEvent::MAX_CONDITIONS_PER_MAPPING] = {0};
     uint8_t conditionIndex = 0;
     uint8_t result = 0;
     uint32_t activeDeviceId = 0;
     uint8_t activePredicateId = 0;
     bool requestPending = false;
+    bool servicePending = false;
+    bool requestRemote = false;
+    bool serviceRemote = false;
+    bool unavailableReported = false;
+    bool busy = false;
+    unsigned long busySince = 0;
+    DeviceServicesType serviceType = DEVSERVICE_INVALID;
+    ServiceParameters_set1 parameters{};
 };
 /**
  * @class DigitalEventReceiver
@@ -67,13 +70,20 @@ class DigitalEventReceiver
     /**
      * Queue of executable service calls produced by the processed events.
      */
-    static std::queue<ServiceCallData> pendingServiceCalls;
-
-    /** Mapped actions waiting for live condition-service responses. */
-    static std::queue<PendingConditionalAction> pendingConditionalActions;
+    static std::list<PendingDigitalEventAction> pendingActions;
+    static PendingDigitalEventAction *conditionOwner;
+    static std::vector<DigitalEventActionStatus> actionHistory;
+    static uint32_t actionSequence;
 
     /** Latest transmission byte observed for each remote IPv4 sender. */
     static std::vector<std::pair<uint32_t, uint8_t>> receivedTransmissionIds;
+    struct V2Transmission
+    {
+        uint32_t sender;
+        uint32_t session;
+        uint32_t sequence;
+    };
+    static std::vector<V2Transmission> receivedV2Transmissions;
 
 public:
     /**
@@ -118,6 +128,7 @@ public:
 
     /** @return Read-only snapshot of recent unmapped events in newest-first order. */
     static const std::vector<DigitalEventOccurrence> &getUnmappedEvents();
+    static const std::vector<DigitalEventActionStatus> &getActionHistory();
 
     /** @return Configured reusable enabling conditions. */
     static const std::vector<DigitalEvent::EnablingCondition> &getEnablingConditions();
@@ -133,13 +144,9 @@ private:
      * Executes the action payload described by a digital event.
      * @param action Event action to execute.
      */
-    static void executeAction(DigitalEvent::Event &action);
-
-    /**
-     * Executes an action targeting a single device.
-     * @param action Event action to execute.
-     */
-    static void deviceAction(DigitalEvent::Event &action);
+    static bool enqueueEvent(uint64_t eventId, const String &source);
+    static void updateActionStatus(const PendingDigitalEventAction &action, const String &state, int result = -1);
+    static void reportFailure(const String &message);
 
     /**
      * Drains the pending event queue and dispatches the resulting actions.
@@ -147,7 +154,7 @@ private:
     static void processEvents();
 
     /** Requests and combines live device condition results before dispatching an action. */
-    static void processPendingConditions();
+    static void processPendingActions();
 };
 
 #endif

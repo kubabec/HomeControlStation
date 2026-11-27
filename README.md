@@ -110,6 +110,10 @@ the target-specific manifest and firmware over TLS, checks the published image
 size and SHA-256 digest, and writes to the OTA partition before offering restart.
 Targets currently map to `s3-c1`, `s3-supermini`, and `s3-display4inch`.
 
+After switching branches or toolchain versions, use a clean PlatformIO build
+before an OTA update. Stale objects built against an older shared header can
+produce firmware that compiles but crashes during startup.
+
 The release server is selected with `HCS_UPDATE_SERVER` in `platformio.ini`.
 The service-mode HTTP endpoints are `/softwareUpdateVersions`,
 `/softwareUpdateStatus`, `/softwareUpdateInstall&<version>`, and

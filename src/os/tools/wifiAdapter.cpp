@@ -247,11 +247,11 @@ void WiFiAdapter::createAccessPoint()
     currentStatus = ACCESS_POINT_MODE;
     String ssid = "ESP32_HomeStation";
     String macAddres = WiFi.macAddress();
-#ifdef SUPERMINI
-    String lastMacFourDigits = String("12:34");
-#else 
+// #ifdef SUPERMINI
+//     String lastMacFourDigits = String("12:34");
+// #else 
     String lastMacFourDigits = macAddres.substring(macAddres.length() - 5);
-#endif
+// #endif
     String ssidWithMac = ssid + "_" + lastMacFourDigits;
 
     WiFi.mode(WIFI_AP);

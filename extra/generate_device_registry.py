@@ -308,11 +308,17 @@ def generate_registry(descriptions):
     entries = []
     cases = []
     validation_cases = []
+    uart_cases = []
     for description in descriptions:
         impl = description["implementation"]
         manager = impl["manager"]
         device_type = description["deviceType"]
         schedule = description["lifecycle"]["update"]["schedule"]
+        if "uartResource" in impl:
+            offset = int(impl["uartResource"]["offset"])
+            if not 0 <= offset < 20:
+                raise ValueError(f"{description['_path']}: UART resource offset is out of bounds")
+            uart_cases.append(guard_block(description, f"case {device_type['enumSymbol']}: return config.customBytes[{offset}];"))
         cycle_interval_ms = schedule["intervalMs"] if schedule["mode"] == "fixed_interval" else 0
         include = f'#include "{impl["header"].removeprefix("include/")}"'
         includes.append(guard_block(description, include))
@@ -337,6 +343,12 @@ def generate_registry(descriptions):
         for field in description["configuration"].get("customBytes", []):
             offset = int(field["offset"])
             size = int(field["size"])
+            validate_when = field.get("validateWhen")
+            validation_prefix = ""
+            if validate_when:
+                operator = "!=" if "notEquals" in validate_when else "=="
+                operand = validate_when["notEquals"] if "notEquals" in validate_when else validate_when["equals"]
+                validation_prefix = f"config.customBytes[{int(validate_when['offset'])}] {operator} {int(operand)} && "
             if size == 1:
                 value = f"config.customBytes[{offset}]"
             elif size == 2:
@@ -346,11 +358,15 @@ def generate_registry(descriptions):
             if value is not None and ("minimum" in field or "maximum" in field):
                 minimum = int(field.get("minimum", 0))
                 maximum = int(field.get("maximum", (1 << (size * 8)) - 1))
-                pin_checks.append(f"if ({value} < {minimum} || {value} > {maximum}) return false;")
+                condition = f"{value} < {minimum} || {value} > {maximum}"
+                if validation_prefix:
+                    condition = f"{validation_prefix}({condition})"
+                pin_checks.append(f"if ({condition}) return false;")
             options = field.get("options", [])
             if value is not None and options:
                 allowed = " && ".join(f"{value} != {int(option['value'])}" for option in options)
-                pin_checks.append(f"if ({allowed}) return false;")
+                condition = f"{validation_prefix}({allowed})" if validation_prefix else allowed
+                pin_checks.append(f"if ({condition}) return false;")
             is_gpio = (
                 field.get("hardwareRole") == "gpio"
                 or field.get("htmlType") == "gpio-select"
@@ -364,7 +380,9 @@ def generate_registry(descriptions):
             claim = f"!claimPin(config.customBytes[{offset}], {optional}, candidatePins, claimedPinCount)"
             claim_when = field.get("claimWhen")
             if claim_when:
-                claim = f"config.customBytes[{int(claim_when['offset'])}] == {int(claim_when['equals'])} && {claim}"
+                operator = "!=" if "notEquals" in claim_when else "=="
+                operand = claim_when["notEquals"] if "notEquals" in claim_when else claim_when["equals"]
+                claim = f"config.customBytes[{int(claim_when['offset'])}] {operator} {int(operand)} && {claim}"
             pin_checks.append(f"if ({claim}) return false;")
         cross_field_validator = impl.get("configurationValidator")
         if cross_field_validator:
@@ -456,6 +474,16 @@ inline uint16_t readU16(const uint8_t* bytes, size_t offset)
 {{
     return static_cast<uint16_t>(bytes[offset]) |
            (static_cast<uint16_t>(bytes[offset + 1]) << 8);
+}}
+
+/** @brief Hardware UART requested by a device, or zero when none is required. */
+inline uint8_t uartResource(const DeviceConfigSlotType& config)
+{{
+    switch (config.deviceType)
+    {{
+{chr(10).join('    ' + row.replace(chr(10), chr(10) + '    ') for row in uart_cases)}
+    default: return 0;
+    }}
 }}
 
 /** @brief Validates all GPIO assignments declared by one active device schema. */
@@ -919,10 +947,17 @@ def generate_widget_javascript(description):
             false_label = json.dumps(readout.get("falseLabel", "Inactive"))
             true_tone = json.dumps(readout.get("trueTone", "accent"))
             false_tone = json.dumps(readout.get("falseTone", "neutral"))
-            rows.append(
-                f"{value_variable}.textContent=device.{source}?{true_label}:{false_label};"
-                f"{value_variable}.classList.add('tone-'+(device.{source}?{true_tone}:{false_tone}));"
-            )
+            availability = readout.get("availabilitySource")
+            if availability:
+                rows.append(
+                    f"{value_variable}.textContent=device.{availability}?(device.{source}?{true_label}:{false_label}):'Unknown';"
+                    f"{value_variable}.classList.add('tone-'+(device.{availability}?(device.{source}?{true_tone}:{false_tone}):'warning'));"
+                )
+            else:
+                rows.append(
+                    f"{value_variable}.textContent=device.{source}?{true_label}:{false_label};"
+                    f"{value_variable}.classList.add('tone-'+(device.{source}?{true_tone}:{false_tone}));"
+                )
         else:
             unit = readout.get("unit", "")
             value_labels = readout.get("valueLabels", {})

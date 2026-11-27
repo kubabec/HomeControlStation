@@ -17,10 +17,21 @@ std::vector<DigitalEvent::EnablingCondition> DigitalEventReceiver::enablingCondi
 std::vector<DigitalEvent::MappingConditions> DigitalEventReceiver::mappingConditions;
 std::queue<DigitalEventOccurrence> DigitalEventReceiver::eventsQueue;
 std::vector<DigitalEventOccurrence> DigitalEventReceiver::unmappedEvents;
-std::queue<ServiceCallData> DigitalEventReceiver::pendingServiceCalls;
-std::queue<PendingConditionalAction> DigitalEventReceiver::pendingConditionalActions;
+std::list<PendingDigitalEventAction> DigitalEventReceiver::pendingActions;
+PendingDigitalEventAction *DigitalEventReceiver::conditionOwner = nullptr;
+std::vector<DigitalEventActionStatus> DigitalEventReceiver::actionHistory;
+uint32_t DigitalEventReceiver::actionSequence = 0;
 
 std::vector<std::pair<uint32_t, uint8_t>> DigitalEventReceiver::receivedTransmissionIds;
+std::vector<DigitalEventReceiver::V2Transmission> DigitalEventReceiver::receivedV2Transmissions;
+
+namespace
+{
+constexpr size_t MAX_PENDING_EVENTS = 32;
+constexpr size_t MAX_PENDING_ACTIONS = 128;
+constexpr size_t MAX_ACTION_HISTORY = 128;
+constexpr unsigned long ACTION_BUSY_TIMEOUT_MS = 30000;
+}
 
 const uint8_t NVM_VALID = 0xCD;
 const uint8_t LEGACY_ROOM_TYPE = 11;
@@ -103,8 +114,12 @@ void DigitalEventReceiver::init()
     enablingConditions.clear();
     mappingConditions.clear();
     eventsQueue = {};
-    pendingServiceCalls = {};
-    pendingConditionalActions = {};
+    pendingActions.clear();
+    conditionOwner = nullptr;
+    actionHistory.clear();
+    actionSequence = 0;
+    receivedTransmissionIds.clear();
+    receivedV2Transmissions.clear();
     DataContainer::setSignalValue(SIG_LAST_DIGITAL_EVENT, DigitalEventOccurrence{0, "", ""});
 
     /* Read NVM data for DigitalEventReceiver application */
@@ -301,27 +316,7 @@ void DigitalEventReceiver::updateDigitalEventMappingViaJson(String &json)
 void DigitalEventReceiver::cyclic()
 {
     processEvents();
-    processPendingConditions();
-
-    if (pendingServiceCalls.size() > 0)
-    {
-        Logger::log("DigitalEventReceiver:// Processing pending service call, queue size: " + String((int)pendingServiceCalls.size()));
-        ServiceCallData &callData = pendingServiceCalls.front();
-
-        Logger::log("Triggering service : " + String((int)callData.serviceType) + " on ID " + String((int)callData.deviceId) + " with param value : " + String((int)callData.parameters.a));
-        ServiceRequestErrorCode errorCode =
-            std::any_cast<DeviceServicesAPI>(DataContainer::getSignalValue(SIG_DEVICE_SERVICES)).serviceCall_set1(callData.deviceId, callData.serviceType, callData.parameters);
-
-        // Logger::log("Service error code : " + String((int)errorCode));
-        if (errorCode != SERV_BUSY && errorCode != SERV_PENDING)
-        {
-            String result = (errorCode == SERV_SUCCESS) ? "SUCCESS" : "FAILURE";
-            Logger::log("DigitalEventReceiver:// Service call completed with result: " + result);
-            // Processing succeeded or failed, but for sure not queued
-            pendingServiceCalls.pop();
-            // Logger::log("x x x x Event processing completed");
-        }
-    }
+    processPendingActions();
 }
 
 void DigitalEventReceiver::fireEvent(uint64_t eventId)
@@ -331,13 +326,23 @@ void DigitalEventReceiver::fireEvent(uint64_t eventId)
 
 void DigitalEventReceiver::fireEvent(uint64_t eventId, const String &source)
 {
+    enqueueEvent(eventId, source);
+}
+
+bool DigitalEventReceiver::enqueueEvent(uint64_t eventId, const String &source)
+{
+    if (eventsQueue.size() >= MAX_PENDING_EVENTS)
+    {
+        reportFailure("Digital event queue is full; event " + String((unsigned long long)eventId) + " was not accepted.");
+        return false;
+    }
     String normalizedSource = source.length() ? source.substring(0, DIGITAL_EVENT_SOURCE_MAX_LENGTH) : "Unknown";
     Logger::log("DigitalEventReceiver:// Event with ID: " + String((unsigned long long)eventId) + " fired by " + normalizedSource);
     // Push event to the queue
     DigitalEventOccurrence occurrence{eventId, normalizedSource, TimeMaster::getRtcTime().toString()};
     eventsQueue.push(occurrence);
     DataContainer::setSignalValue(SIG_LAST_DIGITAL_EVENT, occurrence);
-
+    return true;
 }
 
 const std::vector<DigitalEventOccurrence> &DigitalEventReceiver::getUnmappedEvents()
@@ -345,6 +350,36 @@ const std::vector<DigitalEventOccurrence> &DigitalEventReceiver::getUnmappedEven
     return unmappedEvents;
 }
 
+const std::vector<DigitalEventActionStatus> &DigitalEventReceiver::getActionHistory()
+{
+    return actionHistory;
+}
+
+void DigitalEventReceiver::updateActionStatus(const PendingDigitalEventAction &action, const String &state, int result)
+{
+    auto it = std::find_if(actionHistory.begin(), actionHistory.end(), [&action](const auto &entry)
+                           { return entry.sequence == action.sequence; });
+    if (it != actionHistory.end())
+    {
+        it->state = state;
+        it->result = result;
+    }
+}
+
+void DigitalEventReceiver::reportFailure(const String &message)
+{
+    Logger::log(message);
+    Serial.println(message);
+    std::any value = DataContainer::getSignalValue(SIG_UI_NOTIFICATIONS_CONTROL);
+    if (auto api = std::any_cast<UINotificationsControlAPI>(&value))
+    {
+        UserInterfaceNotification notification;
+        notification.title = "Digital event failure";
+        notification.body = message;
+        notification.type = UserInterfaceNotification::ERROR;
+        if (api->createNotification) api->createNotification(notification);
+    }
+}
 const std::vector<DigitalEvent::EnablingCondition> &DigitalEventReceiver::getEnablingConditions()
 {
     return enablingConditions;
@@ -444,11 +479,48 @@ void DigitalEventReceiver::deinit()
 
 void DigitalEventReceiver::receiveUDP(MessageUDP &msg)
 {
+    auto &payload = msg.getPayload();
+    if (msg.getId() == DIGITAL_EVENT_CAPABILITY_REQUEST_MSG_ID && payload.size() == sizeof(uint32_t))
+    {
+        MessageUDP reply(DIGITAL_EVENT_CAPABILITY_RESPONSE_MSG_ID, msg.getIPAddress(), 9001);
+        reply.pushData(payload.data(), payload.size());
+        NetworkDriver::send(reply);
+        return;
+    }
+    if (msg.getId() == DIGITAL_EVENT_V2_FIRED_MSG_ID)
+    {
+        constexpr size_t headerSize = sizeof(uint32_t) * 2 + sizeof(uint64_t);
+        if (payload.size() < headerSize || payload.size() > headerSize + DIGITAL_EVENT_SOURCE_MAX_LENGTH) return;
+        uint32_t session = 0, sequence = 0;
+        uint64_t event = 0;
+        memcpy(&session, payload.data(), sizeof(session));
+        memcpy(&sequence, payload.data() + sizeof(session), sizeof(sequence));
+        memcpy(&event, payload.data() + sizeof(session) + sizeof(sequence), sizeof(event));
+        if (session == 0 || sequence == 0 || event == 0) return;
+        const auto &ip = msg.getIPAddress();
+        const uint32_t sender = (static_cast<uint32_t>(ip.octet1) << 24) |
+                                (static_cast<uint32_t>(ip.octet2) << 16) |
+                                (static_cast<uint32_t>(ip.octet3) << 8) | ip.octet4;
+        auto found = std::find_if(receivedV2Transmissions.begin(), receivedV2Transmissions.end(),
+                                  [sender, session, sequence](const auto &entry)
+                                  { return entry.sender == sender && entry.session == session && entry.sequence == sequence; });
+        if (found == receivedV2Transmissions.end())
+        {
+            String source;
+            for (size_t i = headerSize; i < payload.size(); ++i) source += static_cast<char>(payload[i]);
+            if (!enqueueEvent(event, source.length() ? source : "Remote")) return;
+            if (receivedV2Transmissions.size() >= 128) receivedV2Transmissions.erase(receivedV2Transmissions.begin());
+            receivedV2Transmissions.push_back({sender, session, sequence});
+        }
+        MessageUDP ack(DIGITAL_EVENT_V2_CONFIRMED_MSG_ID, msg.getIPAddress(), 9001);
+        ack.pushData(payload.data(), sizeof(session) + sizeof(sequence));
+        NetworkDriver::send(ack);
+        return;
+    }
     /* Received UDP Message */
     // Process the received digital Event message here
     if (msg.getId() == DIGITAL_EVENT_FIRED_MSG_ID || msg.getId() == DIGITAL_EVENT_FIRED_WITH_SOURCE_MSG_ID)
     {
-        std::vector<uint8_t> &payload = msg.getPayload();
         const size_t legacyPayloadSize = sizeof(uint8_t) + sizeof(uint64_t);
         const bool legacyMessage = msg.getId() == DIGITAL_EVENT_FIRED_MSG_ID;
         if ((legacyMessage && payload.size() == legacyPayloadSize) ||
@@ -476,6 +548,7 @@ void DigitalEventReceiver::receiveUDP(MessageUDP &msg)
                     for (size_t i = legacyPayloadSize; i < payload.size(); ++i) source += static_cast<char>(payload[i]);
                 }
                 Logger::log("DigitalEventReceiver:// Received digital event ID: " + String((unsigned long long)triggeredEvent) + " from " + source + " with transmission ID: " + String((int)transmissionIdentfier));
+                if (!enqueueEvent(triggeredEvent, source)) return;
                 if (senderState == receivedTransmissionIds.end())
                 {
                     if (receivedTransmissionIds.size() >= 32) receivedTransmissionIds.erase(receivedTransmissionIds.begin());
@@ -485,7 +558,6 @@ void DigitalEventReceiver::receiveUDP(MessageUDP &msg)
                 {
                     senderState->second = transmissionIdentfier;
                 }
-                fireEvent(triggeredEvent, source);
             }
 
             // Re-acknowledge duplicate retries as well. Processing remains idempotent.
@@ -502,10 +574,12 @@ void DigitalEventReceiver::receiveUDP(MessageUDP &msg)
 
 void DigitalEventReceiver::processEvents()
 {
-
-    if (eventsQueue.size() > 0)
+    if (!eventsQueue.empty())
     {
         DigitalEventOccurrence occurrence = eventsQueue.front();
+        const size_t count = std::count_if(digitalEventsMapping.begin(), digitalEventsMapping.end(),
+                                           [&occurrence](const auto &mapping) { return mapping.first == occurrence.eventId; });
+        if (pendingActions.size() + count > MAX_PENDING_ACTIONS) return;
         bool found = false;
         for (auto &mapping : digitalEventsMapping)
         {
@@ -513,18 +587,15 @@ void DigitalEventReceiver::processEvents()
             {
                 auto assignment = std::find_if(mappingConditions.begin(), mappingConditions.end(), [&mapping](const auto &item)
                                                { return item.mappingId == mapping.second.mappingId; });
-                if (assignment == mappingConditions.end() ||
-                    std::all_of(std::begin(assignment->conditionIds), std::end(assignment->conditionIds), [](uint8_t id) { return id == 0; }))
-                {
-                    executeAction(mapping.second);
-                }
-                else
-                {
-                    PendingConditionalAction pending{};
-                    pending.action = mapping.second;
+                PendingDigitalEventAction pending{};
+                pending.action = mapping.second;
+                pending.sequence = ++actionSequence;
+                if (assignment != mappingConditions.end())
                     std::copy(std::begin(assignment->conditionIds), std::end(assignment->conditionIds), pending.conditionIds);
-                    pendingConditionalActions.push(pending);
-                }
+                if (actionHistory.size() >= MAX_ACTION_HISTORY) actionHistory.erase(actionHistory.begin());
+                actionHistory.push_back({pending.sequence, occurrence.eventId, mapping.second.mappingId,
+                                         mapping.second.deviceId, occurrence.time, "queued", -1});
+                pendingActions.push_back(pending);
                 found = true;
             }
         }
@@ -538,11 +609,18 @@ void DigitalEventReceiver::processEvents()
     }
 }
 
-void DigitalEventReceiver::processPendingConditions()
+void DigitalEventReceiver::processPendingActions()
 {
-    if (pendingConditionalActions.empty()) return;
-
-    PendingConditionalAction &pending = pendingConditionalActions.front();
+    std::vector<uint32_t> visited;
+    for (auto it = pendingActions.begin(); it != pendingActions.end();)
+    {
+    PendingDigitalEventAction &pending = *it;
+    if (std::find(visited.begin(), visited.end(), pending.action.deviceId) != visited.end())
+    {
+        ++it;
+        continue;
+    }
+    visited.push_back(pending.action.deviceId);
     while (pending.conditionIndex < DigitalEvent::MAX_CONDITIONS_PER_MAPPING &&
            pending.conditionIds[pending.conditionIndex] == 0)
     {
@@ -550,9 +628,80 @@ void DigitalEventReceiver::processPendingConditions()
     }
     if (pending.conditionIndex >= DigitalEvent::MAX_CONDITIONS_PER_MAPPING)
     {
-        executeAction(pending.action);
-        pendingConditionalActions.pop();
-        return;
+        const auto devices = std::any_cast<std::vector<DeviceDescription>>(DataContainer::getSignalValue(SIG_DEVICE_COLLECTION));
+        auto device = std::find_if(devices.begin(), devices.end(), [&pending](const auto &item)
+                                   { return item.deviceId == pending.action.deviceId; });
+        const auto *eventAction = device == devices.end() ? nullptr :
+            GeneratedDigitalEventActions::find(device->deviceType, pending.action.actionId);
+        if ((!pending.servicePending && eventAction == nullptr) || pending.action.deviceId > 254)
+        {
+            updateActionStatus(pending, "unsupported or missing target", SERV_NOT_SUPPORTED);
+            reportFailure("Mapping " + String((int)pending.action.mappingId) + ": target or action unavailable.");
+            it = pendingActions.erase(it);
+            continue;
+        }
+        if (!pending.servicePending)
+        {
+            pending.serviceType = eventAction->service;
+            pending.parameters = eventAction->parameters;
+            if (eventAction->toggleState)
+                pending.parameters.a = (device->deviceType == type_LED_STRIP || device->deviceType == type_SEGMENTED_LED_STRIP)
+                    ? 2 : !device->isEnabled;
+        }
+        const auto remoteValue = DataContainer::getSignalValue(SIG_REMOTE_COLLECTION);
+        const auto *remoteDevices = std::any_cast<std::vector<DeviceDescription>>(&remoteValue);
+        const bool remote = remoteDevices != nullptr &&
+            std::any_of(remoteDevices->begin(), remoteDevices->end(), [&pending](const auto &item)
+                        { return item.deviceId == pending.action.deviceId; });
+        auto apiValue = DataContainer::getSignalValue(pending.servicePending
+            ? (pending.serviceRemote ? SIG_REMOTE_DEVICE_SERVICES : SIG_LOCAL_DEVICE_SERVICES)
+            : SIG_DEVICE_SERVICES);
+        const auto *api = std::any_cast<DeviceServicesAPI>(&apiValue);
+        if (api == nullptr || !api->serviceCall_set1)
+        {
+            updateActionStatus(pending, "service unavailable");
+            if (!pending.unavailableReported)
+                reportFailure("Mapping " + String((int)pending.action.mappingId) + ": service API unavailable.");
+            pending.unavailableReported = true;
+            ++it;
+            continue;
+        }
+        pending.unavailableReported = false;
+        const auto result = api->serviceCall_set1_owned
+            ? api->serviceCall_set1_owned(static_cast<uint8_t>(pending.action.deviceId),
+                                         pending.serviceType, pending.parameters, &pending)
+            : api->serviceCall_set1(static_cast<uint8_t>(pending.action.deviceId),
+                                    pending.serviceType, pending.parameters);
+        if (result == SERV_PENDING)
+        {
+            if (!pending.servicePending) pending.serviceRemote = remote;
+            pending.servicePending = true;
+            pending.busy = false;
+            updateActionStatus(pending, "pending", result);
+            ++it;
+            continue;
+        }
+        if (result == SERV_BUSY)
+        {
+            if (!pending.busy) { pending.busy = true; pending.busySince = millis(); }
+            if (!pending.servicePending && millis() - pending.busySince >= ACTION_BUSY_TIMEOUT_MS)
+            {
+                updateActionStatus(pending, "busy timeout", result);
+                reportFailure("Mapping " + String((int)pending.action.mappingId) + ": service busy timeout.");
+                it = pendingActions.erase(it);
+            }
+            else
+            {
+                updateActionStatus(pending, "busy", result);
+                ++it;
+            }
+            continue;
+        }
+        updateActionStatus(pending, result == SERV_SUCCESS ? "success" : "failed", result);
+        if (result != SERV_SUCCESS)
+            reportFailure("Mapping " + String((int)pending.action.mappingId) + ": service failed, code " + String((int)result) + ".");
+        it = pendingActions.erase(it);
+        continue;
     }
 
     const uint8_t conditionId = pending.conditionIds[pending.conditionIndex];
@@ -568,11 +717,13 @@ void DigitalEventReceiver::processPendingConditions()
         if (!met)
         {
             Logger::log("DigitalEventReceiver:// Mapping " + String((int)pending.action.mappingId) + " blocked by system condition " + String((int)conditionId));
-            pendingConditionalActions.pop();
-            return;
+            updateActionStatus(pending, "condition blocked");
+            it = pendingActions.erase(it);
+            continue;
         }
         ++pending.conditionIndex;
-        return;
+        ++it;
+        continue;
     }
 
     if (pending.activeDeviceId == 0)
@@ -582,29 +733,71 @@ void DigitalEventReceiver::processPendingConditions()
         if (condition == enablingConditions.end())
         {
             Logger::log("DigitalEventReceiver:// Mapping blocked by missing enabling condition");
-            pendingConditionalActions.pop();
-            return;
+            updateActionStatus(pending, "missing condition");
+            reportFailure("Mapping " + String((int)pending.action.mappingId) + ": enabling condition unavailable.");
+            it = pendingActions.erase(it);
+            continue;
         }
         pending.activeDeviceId = condition->deviceId;
         pending.activePredicateId = condition->predicateId;
     }
 
+    if (conditionOwner != nullptr && conditionOwner != &pending)
+    {
+        ++it;
+        continue;
+    }
     if (!pending.requestPending) pending.result = 0;
     ServiceParameters_set3 parameters;
     parameters.buff = &pending.result;
     parameters.size = 1;
     parameters.additionalParam = pending.activePredicateId;
     parameters.direction = e_OUT_from_DEVICE;
+    const auto remoteValue = DataContainer::getSignalValue(SIG_REMOTE_COLLECTION);
+    const auto *remoteDevices = std::any_cast<std::vector<DeviceDescription>>(&remoteValue);
+    const bool remote = remoteDevices != nullptr &&
+        std::any_of(remoteDevices->begin(), remoteDevices->end(), [&pending](const auto &device)
+                    { return device.deviceId == pending.activeDeviceId; });
+    auto apiValue = DataContainer::getSignalValue(pending.requestPending
+        ? (pending.requestRemote ? SIG_REMOTE_DEVICE_SERVICES : SIG_LOCAL_DEVICE_SERVICES)
+        : SIG_DEVICE_SERVICES);
+    const auto *api = std::any_cast<DeviceServicesAPI>(&apiValue);
+    if (api == nullptr || !api->serviceCall_set3)
+    {
+        updateActionStatus(pending, "condition service unavailable");
+        if (!pending.unavailableReported)
+            reportFailure("Mapping " + String((int)pending.action.mappingId) + ": condition service API unavailable.");
+        pending.unavailableReported = true;
+        ++it;
+        continue;
+    }
+    pending.unavailableReported = false;
     const ServiceRequestErrorCode result =
-        std::any_cast<DeviceServicesAPI>(DataContainer::getSignalValue(SIG_DEVICE_SERVICES))
-            .serviceCall_set3(pending.activeDeviceId, DEVSERVICE_CHECK_ENABLING_CONDITION, parameters);
+        api->serviceCall_set3(pending.activeDeviceId, DEVSERVICE_CHECK_ENABLING_CONDITION, parameters);
 
-    if (result == SERV_BUSY) return;
+    if (result == SERV_BUSY)
+    {
+        if (!pending.busy) { pending.busy = true; pending.busySince = millis(); }
+        if (!pending.requestPending && millis() - pending.busySince >= ACTION_BUSY_TIMEOUT_MS)
+        {
+            updateActionStatus(pending, "condition busy timeout", result);
+            reportFailure("Mapping " + String((int)pending.action.mappingId) + ": condition busy timeout.");
+            it = pendingActions.erase(it);
+        }
+        else ++it;
+        continue;
+    }
     if (result == SERV_PENDING)
     {
+        if (!pending.requestPending) pending.requestRemote = remote;
         pending.requestPending = true;
-        return;
+        conditionOwner = &pending;
+        pending.busy = false;
+        updateActionStatus(pending, "condition pending", result);
+        ++it;
+        continue;
     }
+    if (conditionOwner == &pending) conditionOwner = nullptr;
     if (result == SERV_NOT_SUPPORTED)
     {
         const auto devices = std::any_cast<std::vector<DeviceDescription>>(DataContainer::getSignalValue(SIG_DEVICE_COLLECTION));
@@ -617,49 +810,16 @@ void DigitalEventReceiver::processPendingConditions()
     if ((result != SERV_SUCCESS && result != SERV_NOT_SUPPORTED) || pending.result == 0)
     {
         Logger::log("DigitalEventReceiver:// Mapping " + String((int)pending.action.mappingId) + " blocked by enabling condition " + String((int)conditionId));
-        pendingConditionalActions.pop();
-        return;
+        updateActionStatus(pending, "condition blocked", result);
+        it = pendingActions.erase(it);
+        continue;
     }
 
     pending.requestPending = false;
     pending.activeDeviceId = 0;
     pending.activePredicateId = 0;
+    pending.busy = false;
     ++pending.conditionIndex;
-}
-
-void DigitalEventReceiver::executeAction(DigitalEvent::Event &action)
-{
-    deviceAction(action);
-}
-
-void DigitalEventReceiver::deviceAction(DigitalEvent::Event &action)
-{
-    uint8_t deviceType = 255;
-    bool currentState = false;
-    std::vector<DeviceDescription> devicesVector =
-        std::any_cast<std::vector<DeviceDescription>>(DataContainer::getSignalValue(SIG_DEVICE_COLLECTION));
-    for (const auto &device : devicesVector)
-    {
-        if (device.deviceId == action.deviceId)
-        {
-            deviceType = device.deviceType;
-            currentState = device.isEnabled;
-            break;
-        }
+    ++it;
     }
-
-    const auto *eventAction = GeneratedDigitalEventActions::find(deviceType, action.actionId);
-    if (eventAction == nullptr)
-    {
-        Logger::log("DigitalEventReceiver:// Action is not supported by target device");
-        return;
-    }
-
-    ServiceParameters_set1 parameters = eventAction->parameters;
-    if (eventAction->toggleState)
-    {
-        parameters.a = (deviceType == type_LED_STRIP || deviceType == type_SEGMENTED_LED_STRIP) ? 2 : !currentState;
-    }
-    Logger::log("DigitalEventReceiver:// Added DEVICE action");
-    pendingServiceCalls.push({action.deviceId, eventAction->service, parameters});
 }

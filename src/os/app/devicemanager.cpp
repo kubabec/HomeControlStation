@@ -1,5 +1,5 @@
-#include <os/app/DeviceManager.hpp>
-#include <os/datacontainer/DataContainer.hpp>
+#include <os/app/devicemanager.hpp>
+#include <os/datacontainer/datacontainer.hpp>
 #include <os/Logger.hpp>
 #include <ArduinoJson.h>
 #if __has_include("generated/GeneratedDeviceRegistry.hpp")
@@ -25,12 +25,17 @@ constexpr size_t CONFIGURABLE_GPIO_COUNT = 49;
 bool validateConfigurationSet(const ConfigSlotsDataType& configuration)
 {
     bool claimedPins[CONFIGURABLE_GPIO_COUNT] = {};
+    bool claimedUarts[3] = {};
     for (const auto& slot : configuration.slots)
     {
-        if (slot.isActive && !GeneratedDeviceRegistry::validateConfiguration(slot, claimedPins, CONFIGURABLE_GPIO_COUNT))
+        if (!slot.isActive) continue;
+        const uint8_t uart = GeneratedDeviceRegistry::uartResource(slot);
+        if (uart >= 3 || (uart != 0 && claimedUarts[uart]) ||
+            !GeneratedDeviceRegistry::validateConfiguration(slot, claimedPins, CONFIGURABLE_GPIO_COUNT))
         {
             return false;
         }
+        if (uart != 0) claimedUarts[uart] = true;
     }
     return true;
 }
@@ -82,6 +87,7 @@ void DeviceManager::init()
 
             uint8_t numberOfSuccessfullyRetrievedDevices = 0;
             bool claimedPins[CONFIGURABLE_GPIO_COUNT] = {};
+            bool claimedUarts[3] = {};
 
             /* For each DEVICE relevant datablock */
             for (uint8_t datablock = e_BLOCK_DEVICE_1; datablock <= e_BLOCK_DEVICE_6; datablock++)
@@ -99,7 +105,7 @@ void DeviceManager::init()
                 /* Now NVM data of current datablock shall be inside of 'configBlock' variable */
 
                 /* Try to extract (add to devices vector) device based on NVM data */
-                if (extractDeviceInstanceBasedOnNvmData(*configBlock, datablock, claimedPins, CONFIGURABLE_GPIO_COUNT))
+                if (extractDeviceInstanceBasedOnNvmData(*configBlock, datablock, claimedPins, CONFIGURABLE_GPIO_COUNT, claimedUarts))
                 {
                     numberOfSuccessfullyRetrievedDevices++;
                 }
@@ -310,7 +316,8 @@ bool DeviceManager::extractDeviceInstanceBasedOnNvmData(
     DeviceConfigSlotType &nvmData,
     uint8_t configSlotID,
     bool* claimedPins,
-    size_t claimedPinCount)
+    size_t claimedPinCount,
+    bool* claimedUarts)
 {
     bool isValidDeviceGiven = false;
 
@@ -318,8 +325,11 @@ bool DeviceManager::extractDeviceInstanceBasedOnNvmData(
     if (nvmData.isActive)
     {
         /* Is known and valid device type inside?*/
-        if (nvmData.isValid() && GeneratedDeviceRegistry::validateConfiguration(nvmData, claimedPins, claimedPinCount))
+        const uint8_t uart = GeneratedDeviceRegistry::uartResource(nvmData);
+        if (nvmData.isValid() && uart < 3 && (uart == 0 || !claimedUarts[uart]) &&
+            GeneratedDeviceRegistry::validateConfiguration(nvmData, claimedPins, claimedPinCount))
         {
+            if (uart != 0) claimedUarts[uart] = true;
 
             GeneratedDeviceRegistry::RuntimeContext context = {
                 .persistentDataChanged = DeviceManager::persistentDataChanged,

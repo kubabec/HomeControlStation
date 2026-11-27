@@ -56,6 +56,12 @@ inline constexpr Predicate kPredicates[] = {
     #endif
     {54, 1, "Enabled", ValueType::BOOLEAN, Comparator::EQUALS, 255, 1.0f, 1.0f },
     {54, 2, "Disabled", ValueType::BOOLEAN, Comparator::EQUALS, 255, 0.0f, 0.0f },
+    #ifdef HUMAN_PRESENCE_SENSOR_SUPPORTED
+    {55, 1, "Human present", ValueType::BOOLEAN, Comparator::EQUALS, 0, 1.0f, 1.0f },
+    #endif
+    #ifdef HUMAN_PRESENCE_SENSOR_SUPPORTED
+    {55, 2, "Human absent", ValueType::BOOLEAN, Comparator::EQUALS, 0, 0.0f, 0.0f },
+    #endif
     {60, 1, "Dry", ValueType::BOOLEAN, Comparator::EQUALS, 11, 1.0f, 1.0f },
     {60, 2, "Wet", ValueType::BOOLEAN, Comparator::EQUALS, 12, 1.0f, 1.0f },
 };

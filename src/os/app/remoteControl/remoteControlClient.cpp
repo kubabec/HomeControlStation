@@ -17,6 +17,9 @@ std::queue<RcResponse> RemoteControlClient::vecResponseMessage;
 std::queue<MessageUDP> RemoteControlClient::pendingTxQueue;
 uint8_t RemoteControlClient::lastReceivedRequestId = 0xFF;
 unsigned long RemoteControlClient::lastMasterActivityTime = 0;
+unsigned long RemoteControlClient::lastDiscoveryRequestTime = 0;
+bool RemoteControlClient::discoveryComplete = false;
+bool RemoteControlClient::detailedRequestReceived = false;
 MessageUDP::IPAddr RemoteControlClient::lastKnownMasterIp{NETWORK_BROADCAST};
 Transaction RemoteControlClient::currentTransaction {};
 
@@ -35,6 +38,12 @@ void RemoteControlClient::init()
 
     currentState = STATE_NODE_INITIAL_DATA;
     localNodeMACAddress = std::any_cast<uint64_t>(DataContainer::getSignalValue(SIG_MAC_ADDRESS));
+    receivedBuffer = {};
+    pendingTxQueue = {};
+    vecResponseMessage = {};
+    discoveryComplete = false;
+    detailedRequestReceived = false;
+    lastDiscoveryRequestTime = millis() - DISCOVERY_RETRY_INTERVAL_MS;
     updateLastKnownMasterIp(NETWORK_BROADCAST);
 
     Logger::log("... done");
@@ -53,12 +62,16 @@ void RemoteControlClient::cyclic()
     processPendingTxData();
 
 
-    if(millis() - lastMasterActivityTime > TIME_TO_ASK_FOR_DISCOVERY){
-        Logger::log("RemoteControlClient:// No master activity detected, asking for discovery ...");
+    if (discoveryComplete && millis() - lastMasterActivityTime > TIME_TO_ASK_FOR_DISCOVERY)
+    {
+        discoveryComplete = false;
+        detailedRequestReceived = false;
+    }
+    if (!discoveryComplete && millis() - lastDiscoveryRequestTime >= DISCOVERY_RETRY_INTERVAL_MS)
+    {
         MessageUDP discoverMeMsg(DISCOVER_ME_MESSAGE, NETWORK_BROADCAST, 9001);
         NetworkDriver::sendBroadcast(discoverMeMsg);
-
-        lastMasterActivityTime = millis(); // reset timer after sending discovery
+        lastDiscoveryRequestTime = millis();
     }
 }
 
@@ -81,6 +94,11 @@ void RemoteControlClient::processPendingTxData()
 }
 
 void RemoteControlClient::updateLastKnownMasterIp(MessageUDP::IPAddr address){
+    if (!(lastKnownMasterIp == address))
+    {
+        discoveryComplete = false;
+        detailedRequestReceived = false;
+    }
     lastMasterActivityTime = millis();
     lastKnownMasterIp = address;
     DataContainer::setSignalValue(SIG_LAST_KNOWN_MASTER_IP_ADDR, lastKnownMasterIp);
@@ -110,14 +128,29 @@ void RemoteControlClient::processUDPRequest(MessageUDP &msg)
         // Logger::log("-> Dostałem UDP REQUEST_KEEP_ALIVE");
         Logger::log("RemoteControlClient:// Received REQUEST_KEEP_ALIVE message.");
         updateLastKnownMasterIp(msg.getIPAddress());
+        if (detailedRequestReceived) discoveryComplete = true;
         sendKeepAlive();
         break;
 
     case REQUEST_NODE_DETAILED_DATA_FROM_SPECIFIC_SLAVE:
         // Logger::log("-> Dostałem UDP REQUEST_NODE_DETAILED_DATA_FROM_SPECIFIC_SLAVE");
         Logger::log("RemoteControlClient:// Received REQUEST_NODE_DETAILED_DATA_FROM_SPECIFIC_SLAVE message.");
-        sendDetailedDataResponse(RESPONSE_NODE_DETAILED_DATA_FROM_SPECIFIC_SLAVE);
         updateLastKnownMasterIp(msg.getIPAddress());
+        detailedRequestReceived = true;
+        sendDetailedDataResponse(RESPONSE_NODE_DETAILED_DATA_FROM_SPECIFIC_SLAVE);
+        break;
+
+    case NODE_DISCOVERY_COMPLETE:
+        if (msg.getIPAddress() == lastKnownMasterIp && msg.getPayload().size() == sizeof(localNodeMACAddress))
+        {
+            uint64_t confirmedMac = 0;
+            memcpy(&confirmedMac, msg.getPayload().data(), sizeof(confirmedMac));
+            if (confirmedMac == localNodeMACAddress)
+            {
+                lastMasterActivityTime = millis();
+                discoveryComplete = true;
+            }
+        }
         break;
 
     default:

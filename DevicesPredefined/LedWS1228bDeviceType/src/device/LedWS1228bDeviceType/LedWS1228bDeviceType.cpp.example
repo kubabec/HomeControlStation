@@ -462,6 +462,11 @@ ServiceRequestErrorCode LedWS1228bDeviceType::service(DeviceServicesType service
 }
 ServiceRequestErrorCode LedWS1228bDeviceType::service(DeviceServicesType serviceType, ServiceParameters_set1 param)
 {
+    if (serviceType == DEVSERVICE_STATE_SWITCH && !isContentInitialized)
+    {
+        return SERV_EXECUTION_FAILURE;
+    }
+
     if (ongoingAnimation != nullptr || switchOffAnimation != nullptr)
     {
         Logger::log("Ongoing animation in progress, service request cannot be processed");

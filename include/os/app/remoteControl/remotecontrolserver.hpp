@@ -48,12 +48,12 @@ typedef struct
     /**
      * Last timestamp when a keep-alive request was sent to the node.
      */
-    uint64_t lastKeepAliveRequestedTime = 0;
+    uint32_t lastKeepAliveRequestedTime = 0;
 
     /**
-     * Last timestamp when a valid keep-alive response was received from the node.
+     * Last timestamp when a valid discovery, detail, keep-alive or matching response was received.
      */
-    uint64_t lastKeepAliveReceivedTime = 0;
+    uint32_t lastKeepAliveReceivedTime = 0;
 
     /**
      * Hash of the most recent node description used to detect stale data.
@@ -135,7 +135,7 @@ class RemoteControlServer
     /**
      * Time of the last keep-alive request sent to the remote nodes.
      */
-    static uint64_t lastKeepAliveRequestTime;
+    static uint32_t lastKeepAliveRequestTime;
 
     /**
      * Container holding the current state and description snapshots for each discovered remote node.
@@ -239,6 +239,7 @@ class RemoteControlServer
      * @param nodesToBeRemoved List of remote node MAC addresses that should be pruned.
      */
     static void handleDetailedDataRefreshMech(std::vector<uint64_t> &nodesToBeRemoved);
+    static void sendDiscoveryComplete(uint64_t mac);
 
     /**
      * Generates a new unique request ID for the current outbound RC request.

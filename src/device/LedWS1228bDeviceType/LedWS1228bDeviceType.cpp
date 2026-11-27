@@ -479,6 +479,11 @@ ServiceRequestErrorCode LedWS1228bDeviceType::service(DeviceServicesType service
 }
 ServiceRequestErrorCode LedWS1228bDeviceType::service(DeviceServicesType serviceType, ServiceParameters_set1 param)
 {
+    if (serviceType == DEVSERVICE_STATE_SWITCH && !isContentInitialized)
+    {
+        return SERV_EXECUTION_FAILURE;
+    }
+
     /* ON/OFF animation must always finish, so state/content changes are rejected meanwhile */
     if ((serviceType == DEVSERVICE_STATE_SWITCH || serviceType == DEVSERVICE_LED_STRIP_SWITCH_CONTENT) &&
         isSwitchAnimationInProgress())

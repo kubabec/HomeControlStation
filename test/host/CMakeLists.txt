@@ -13,6 +13,64 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 get_filename_component(PROJECT_ROOT "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
+option(HCS_DISCOVERY_ONLY "Build focused remote discovery tests" OFF)
+if(HCS_DISCOVERY_ONLY)
+    add_executable(discovery_tests
+        TestMain.cpp Arduino.cpp LoggerStub.cpp RemoteDiscoveryTests.cpp
+        "${PROJECT_ROOT}/src/os/datacontainer/datacontainer.cpp"
+        "${PROJECT_ROOT}/src/os/tools/messageUDP.cpp"
+        "${PROJECT_ROOT}/src/os/app/remoteControl/rcRequest.cpp"
+        "${PROJECT_ROOT}/src/os/app/remoteControl/rcResponse.cpp"
+        "${PROJECT_ROOT}/src/os/app/remoteControl/RequestProcessor.cpp"
+        "${PROJECT_ROOT}/src/os/app/remoteControl/remoteControlClient.cpp"
+        "${PROJECT_ROOT}/src/os/app/remoteControl/remotecontrolserver.cpp")
+    target_compile_definitions(discovery_tests PRIVATE SUPERMINI)
+    target_include_directories(discovery_tests PRIVATE
+        "${CMAKE_CURRENT_LIST_DIR}/event-stubs"
+        "${CMAKE_CURRENT_LIST_DIR}/stubs"
+        "${PROJECT_ROOT}/include")
+    enable_testing()
+    add_test(NAME discovery_tests COMMAND discovery_tests)
+    return()
+endif()
+option(HCS_EVENT_ONLY "Build focused digital event tests" OFF)
+if(HCS_EVENT_ONLY)
+    file(GLOB_RECURSE EVENT_LED_SOURCES CONFIGURE_DEPENDS "${PROJECT_ROOT}/src/device/LedStrip/*.cpp")
+    add_executable(digital_event_tests
+        TestMain.cpp Arduino.cpp LoggerStub.cpp DigitalEventReceiverTests.cpp
+        EventReliabilityDeviceTests.cpp RemoteEventOwnershipTests.cpp
+        "${PROJECT_ROOT}/src/os/datacontainer/datacontainer.cpp"
+        "${PROJECT_ROOT}/src/os/tools/messageUDP.cpp"
+        "${PROJECT_ROOT}/src/os/app/remoteControl/rcRequest.cpp"
+        "${PROJECT_ROOT}/src/os/app/remoteControl/rcResponse.cpp"
+        "${PROJECT_ROOT}/src/os/app/RemoteDevicesManager.cpp"
+        "${PROJECT_ROOT}/src/device/OnOffDevice/OnOffDevice.cpp"
+        "${PROJECT_ROOT}/src/device/WarmColdLedStrip/WarmColdLedStrip.cpp"
+        "${PROJECT_ROOT}/src/device/LedWS1228bDeviceType/LedWS1228bDeviceType.cpp"
+        "${PROJECT_ROOT}/src/os/app/DigitalEvent/DigitalEventReceiver.cpp"
+        "${PROJECT_ROOT}/src/os/app/DigitalEvent/DigitalEventTransmitter.cpp"
+        ${EVENT_LED_SOURCES})
+    target_compile_definitions(digital_event_tests PRIVATE SUPERMINI LED_STRIP_SUPPORTED)
+    target_include_directories(digital_event_tests PRIVATE
+        "${CMAKE_CURRENT_LIST_DIR}/event-stubs"
+        "${CMAKE_CURRENT_LIST_DIR}/stubs"
+        "${PROJECT_ROOT}/include")
+    enable_testing()
+    add_test(NAME digital_event_tests COMMAND digital_event_tests)
+    return()
+endif()
+option(HCS_PRESENCE_ONLY "Build focused HumanPresenceSensor tests" OFF)
+if(HCS_PRESENCE_ONLY)
+    add_executable(presence_tests
+        TestMain.cpp Arduino.cpp LoggerStub.cpp HumanPresenceSensorTests.cpp
+        "${PROJECT_ROOT}/src/device/HumanPresenceSensor/HumanPresenceSensor.cpp")
+    target_include_directories(presence_tests PRIVATE
+        "${CMAKE_CURRENT_LIST_DIR}/stubs" "${PROJECT_ROOT}/include")
+    target_compile_definitions(presence_tests PRIVATE HUMAN_PRESENCE_SENSOR_SUPPORTED)
+    enable_testing()
+    add_test(NAME presence_tests COMMAND presence_tests)
+    return()
+endif()
 set(GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
 file(MAKE_DIRECTORY "${GENERATED_DIR}/include/devices/HwButton")
 file(MAKE_DIRECTORY "${GENERATED_DIR}/include/devices/TempSensorDHT11DeviceType")
@@ -73,6 +131,7 @@ add_executable(host_tests
     OsTests.cpp
     NotificationTests.cpp
     ActiveDeviceTests.cpp
+    HumanPresenceSensorTests.cpp
     PredefinedDeviceTests.cpp
     LedDeviceTests.cpp
     SegmentedLedStripTests.cpp
@@ -87,6 +146,7 @@ add_executable(host_tests
     "${PROJECT_ROOT}/src/device/OnOffDevice/OnOffDevice.cpp"
     "${PROJECT_ROOT}/src/device/WarmColdLedStrip/WarmColdLedStrip.cpp"
     "${PROJECT_ROOT}/src/device/WindowDoorSensor/WindowDoorSensor.cpp"
+    "${PROJECT_ROOT}/src/device/HumanPresenceSensor/HumanPresenceSensor.cpp"
     "${PROJECT_ROOT}/src/device/WindowBlinder/WindowBlinder.cpp"
     "${PROJECT_ROOT}/src/device/Gate/Gate.cpp"
     "${PROJECT_ROOT}/src/device/AquariumController/AquariumController.cpp"
@@ -97,7 +157,7 @@ add_executable(host_tests
     ${LED_SOURCES}
 )
 
-target_compile_definitions(host_tests PRIVATE LED_STRIP_SUPPORTED SUPPORT_NOTIFICATION)
+target_compile_definitions(host_tests PRIVATE LED_STRIP_SUPPORTED SUPPORT_NOTIFICATION HUMAN_PRESENCE_SENSOR_SUPPORTED)
 target_include_directories(host_tests PRIVATE
     "${CMAKE_CURRENT_LIST_DIR}/stubs"
     "${GENERATED_DIR}/include"

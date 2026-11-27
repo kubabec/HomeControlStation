@@ -1,0 +1,55 @@
+{
+  "$schema": "../device.schema.json",
+  "schemaVersion": 1,
+  "deviceType": { "name": "HumanPresenceSensor", "className": "HumanPresenceSensor", "enumSymbol": "type_HUMAN_PRESENCE_SENSOR", "enumValue": 55 },
+  "implementation": {
+    "header": "include/devices/HumanPresenceSensor/HumanPresenceSensor.hpp",
+    "source": "src/device/HumanPresenceSensor/HumanPresenceSensor.cpp",
+    "buildGuard": "HUMAN_PRESENCE_SENSOR_SUPPORTED",
+    "dependencies": ["Arduino GPIO", "ESP32 hardware UART", "HLK-LD2410S"],
+    "factory": { "arguments": ["config", "fireDeviceEvent"] },
+    "configurationValidator": "HumanPresenceSensor::isConfigurationValid",
+    "uartResource": { "offset": 0 },
+    "manager": { "registered": true, "collection": "DeviceManager::devices", "includedInDeviceCollection": true }
+  },
+  "lifecycle": { "init": { "actions": ["initialize input", "configure radar when using UART"] }, "update": { "entryPoint": "cyclic", "schedule": { "mode": "every_manager_cycle" } } },
+  "configuration": {
+    "commonFields": [
+      { "name": "enabled", "type": "boolean", "source": "isActive", "widget": "checkbox" },
+      { "name": "name", "type": "string", "source": "deviceName", "maximumLength": 24, "widget": "text" },
+      { "name": "sensorPin", "type": "uint8", "source": "pinNumber", "widget": "gpio-select" },
+      { "name": "id", "type": "uint8", "source": "deviceId", "widget": "device-slot" },
+      { "name": "room", "type": "uint8", "source": "roomId", "widget": "room-select" }
+    ],
+    "customBytes": [
+      { "name": "mode", "type": "uint8", "label": "Connection mode (Pin: OT2 or UART RX)", "fieldId": "presenceMode", "htmlType": "select", "offset": 0, "size": 1, "default": 0, "widget": "select", "options": [{ "value": 0, "label": "GPIO OT2 (radar configured externally)" }, { "value": 1, "label": "UART 1" }, { "value": 2, "label": "UART 2" }] },
+      { "name": "txPin", "type": "uint8", "label": "UART TX GPIO (to radar RX)", "fieldId": "presenceTx", "htmlType": "gpio-select", "hardwareRole": "gpio", "offset": 1, "size": 1, "minimum": 1, "maximum": 48, "default": 2, "widget": "gpio-select", "claimWhen": { "offset": 0, "notEquals": 0 }, "validateWhen": { "offset": 0, "notEquals": 0 }, "visibleWhen": { "fieldId": "presenceMode", "notEquals": 0 } },
+      { "name": "goneSeconds", "type": "uint16", "label": "Human gone delay after radar absence [s]", "fieldId": "presenceGone", "htmlType": "number", "offset": 2, "size": 2, "minimum": 0, "maximum": 65535, "default": 30, "widget": "number" },
+      { "name": "nearestGate", "type": "uint8", "label": "UART nearest gate (~0.7 m/gate)", "fieldId": "presenceNear", "htmlType": "number", "offset": 4, "size": 1, "minimum": 0, "maximum": 15, "default": 0, "widget": "number", "validateWhen": { "offset": 0, "notEquals": 0 }, "visibleWhen": { "fieldId": "presenceMode", "notEquals": 0 } },
+      { "name": "farthestGate", "type": "uint8", "label": "UART farthest gate (~0.7 m/gate)", "fieldId": "presenceFar", "htmlType": "number", "offset": 5, "size": 1, "minimum": 1, "maximum": 16, "default": 4, "widget": "number", "validateWhen": { "offset": 0, "notEquals": 0 }, "visibleWhen": { "fieldId": "presenceMode", "notEquals": 0 } }
+    ]
+  },
+  "services": [],
+  "digitalEventTriggers": [{ "id": 1, "label": "Human detected" }, { "id": 2, "label": "Human gone" }],
+  "enablingConditions": [
+    { "id": 1, "label": "Human present", "source": "customBytes[0]", "type": "boolean", "comparator": "equals", "value": true },
+    { "id": 2, "label": "Human absent", "source": "customBytes[0]", "type": "boolean", "comparator": "equals", "value": false }
+  ],
+  "state": {
+    "descriptionCustomBytes": [
+      { "name": "occupied", "type": "boolean", "offset": 0, "size": 1 },
+      { "name": "rawPresence", "type": "boolean", "offset": 1, "size": 1 },
+      { "name": "available", "type": "boolean", "offset": 2, "size": 1 }
+    ],
+    "httpFields": [
+      { "name": "occupied", "type": "boolean", "source": "customBytes[0]" },
+      { "name": "available", "type": "boolean", "source": "customBytes[2]" }
+    ]
+  },
+  "ui": { "roomWidget": "generateHumanPresenceSensorWidget", "controls": [], "readouts": [
+    { "name": "presence", "widget": "status-label", "source": "occupied", "availabilitySource": "available", "label": "Presence", "trueLabel": "Present", "falseLabel": "Absent", "trueTone": "success", "falseTone": "warning" },
+    { "name": "availability", "widget": "status-label", "source": "available", "label": "Radar status", "trueLabel": "Available", "falseLabel": "Unavailable", "trueTone": "success", "falseTone": "warning" }
+  ] },
+  "extendedMemory": { "required": false, "size": 0 },
+  "limitations": ["GPIO mode cannot detect all disconnections. Radar absence delay precedes the HCS delay.", "UART requires an LD2410S with compatible V1.00 generic commands."]
+}

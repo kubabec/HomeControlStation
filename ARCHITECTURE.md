@@ -294,7 +294,11 @@ sequenceDiagram
     end
 ```
 
-The master periodically broadcasts discovery even after entering keep-alive mode, so a newly started slave can join an already running network. A changed slave runtime hash triggers detailed-data refresh rather than continuous transmission of every state byte.
+An undiscovered slave broadcasts `DISCOVER_ME_MESSAGE` immediately and every 500 ms until discovery completes. The master responds in every discovery state and can collect detailed device data during its initial discovery window. Once the device list is complete, the master unicasts `NODE_DISCOVERY_COMPLETE` with the slave MAC; repeated discovery requests let it resend a lost confirmation. A slave resumes rapid discovery after 45 seconds without master activity. Older masters do not send the confirmation, so the slave also accepts a keep-alive following a detailed-data request as a legacy compatibility fallback; this cannot prove that every description was received.
+
+The master periodically broadcasts discovery even after entering keep-alive mode, so legacy slaves can join an already running network. A changed slave runtime hash triggers detailed-data refresh rather than continuous transmission of every state byte.
+
+The master removes a node and its remote devices after more than 80 seconds without valid node activity. Initial and detailed discovery data, keep-alive responses, and matching RC responses count as activity; outgoing requests do not. Node-list and device-list signals are both updated on removal.
 
 ### User command to a local or remote device
 
@@ -396,6 +400,12 @@ validate TLS, checks the downloaded size and digest, writes the image to the
 inactive OTA partition, and exposes progress and status to the web UI. The user
 must confirm restart after a successful install.
 
+ArduinoOTA is a separate update path. It writes the inactive application slot,
+then schedules the normal shutdown and restart rather than rebooting immediately.
+The SuperMini partition table provides two `0x1F0000`-byte OTA slots. An OTA
+upload does not replace the partition table already installed on the device;
+older devices may require a separately planned serial partition migration.
+
 The service-mode endpoints are `/softwareUpdateVersions`,
 `/softwareUpdateStatus`, `/softwareUpdateInstall&<version>`, and
 `/softwareUpdateRestart`. The update server base URL is configured by
@@ -482,13 +492,13 @@ Each device JSON may declare named, fixed actions:
 ]
 ```
 
-The generator accepts only implemented `serviceCall_1` services because a mapping persists only an action ID, not a variable payload. Values `a` through `e` are fixed bytes copied into `ServiceParameters_set1`; `toggleState` derives `a` from the current device state when the event fires. Variable-sized `serviceCall_3` operations must be represented by a device-owned preset service or another compact `serviceCall_1` command.
+The generator accepts only implemented `serviceCall_1` services because a mapping persists only an action ID, not a variable payload. Values `a` through `e` are fixed bytes copied into `ServiceParameters_set1`; `toggleState` derives `a` from the current device state when the action is attempted. Variable-sized `serviceCall_3` operations must be represented by a device-owned preset service or another compact `serviceCall_1` command.
 
 The NVM contract is fixed. Blocks `e_BLOCK_DIGITAL_EVENT_1` through `e_BLOCK_DIGITAL_EVENT_6` and the packed six-byte record must not move or grow. Its byte layout is `mappingId`, `uint32_t deviceId`, `actionId`. Legacy byte-zero values `11` (room) and `12` (device) are reserved: room mappings are ignored, while legacy device mappings are assigned a new mapping ID in RAM and retain action IDs `21`/`22`/`23`. New mapping IDs therefore never use `11` or `12`.
 
 ### Enabling conditions
 
-Settings exposes `/enablingConditions`, where up to 20 reusable conditions can be assigned a stable condition ID, a device, and one device-owned predicate. A DigitalEvent mapping may reference up to three condition IDs. Before its action is queued, the receiver requests `DEVSERVICE_CHECK_ENABLING_CONDITION` from each selected device and waits asynchronously for the one-byte boolean response. The same service route supports local and remote devices. The relationship is logical AND; a false result, failed service, unknown condition, missing device, or unsupported predicate fails closed and abandons that mapping execution. A mapping without conditions remains unconditional.
+Settings exposes `/enablingConditions`, where up to 20 reusable conditions can be assigned a stable condition ID, a device, and one device-owned predicate. A DigitalEvent mapping may reference up to three condition IDs. Before executing its queued action, the receiver requests `DEVSERVICE_CHECK_ENABLING_CONDITION` from each selected device and waits asynchronously for the one-byte boolean response. The same service route supports local and remote devices. The relationship is logical AND; a false result, failed service, unknown condition, missing device, or unsupported predicate fails closed and abandons that mapping execution. A mapping without conditions remains unconditional.
 
 Device predicates are declared under `enablingConditions` in the device JSON and generated into `GeneratedEnablingConditions.hpp`. Supported state sources are `isEnabled`, a single `customBytes[N]`, or a byte span containing a native `float32`; comparisons are equality, less-than, greater-than, and inclusive range. Each supporting device handles the common condition service and supplies state captured at request time. Sensor implementations may perform an immediate hardware sample before invoking the generated predicate evaluator. Remote responses use the existing `serviceCall_3` output-buffer transport, so the event task remains non-blocking while it waits.
 
@@ -497,6 +507,14 @@ Remote nodes running firmware from before the condition-service protocol reject 
 The persistent layout retains legacy blocks 0-27 unchanged and appends condition definitions in blocks 28-30 and mapping assignments in blocks 31-33. Compile-time assertions guard the block count, append boundaries, record sizes, and configuration size.
 
 The original DigitalEvent blocks remain unchanged. Three appended `e_BLOCK_ENABLING_CONDITIONS_*` blocks persist 20 six-byte definitions, and three appended `e_BLOCK_DIGITAL_EVENT_CONDITIONS_*` blocks persist up to 21 four-byte mapping assignments. Extended device memory is capped at 1200 bytes to reserve NVS capacity for reliable atomic updates and fixed platform tables.
+
+### Event delivery and action scheduling
+
+The master keeps bounded in-memory event and action queues. Mappings for one device execute in order; a busy or pending device does not prevent other devices from progressing. A service that remains busy without accepting a request times out after 30 seconds; an accepted asynchronous request is polled until its completion. Remote event actions use a local owner token so another caller cannot consume their completion; this does not change remote-control packets. Recent mapping states and failures appear on the Unmapped Events page and failures are logged/notified. Success means the service reported success, not that physical hardware was verified. Queues and history are not replayed after reboot.
+
+Legacy nodes retain event messages 100/102 and event-ID-only acknowledgment 101. Updated slaves probe the master with message 103 (four-byte session ID) and use the enhanced protocol only after an updated master replies with 104 containing the same session ID. Message 105 contains session ID (4 bytes), occurrence sequence (4), event ID (8), and optional source (up to 31); message 106 acknowledges the first eight bytes. Integer fields use the existing native little-endian ESP32 encoding. The master acknowledges only after admitting the occurrence, and keeps a bounded 128-occurrence deduplication history in RAM. Updated senders retry the same occurrence up to eight times at two-second intervals, then report failure. Legacy senders and masters retain their existing formats and retry behavior. Neither protocol guarantees delivery, execution, or exactly-once behavior across lost acknowledgments, history eviction, or reboot.
+
+OnOffDevice and WarmColdLedStrip restore their last nonzero brightness when switched back on during the current run. An uninitialized LED strip reports failure instead of reporting a successful switch.
 
 ### RTC events
 

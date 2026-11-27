@@ -22,6 +22,12 @@ struct Trigger
 inline constexpr Trigger kTriggers[] = {
     {50, 1, "Opened" },
     {50, 2, "Closed" },
+    #ifdef HUMAN_PRESENCE_SENSOR_SUPPORTED
+    {55, 1, "Human detected" },
+    #endif
+    #ifdef HUMAN_PRESENCE_SENSOR_SUPPORTED
+    {55, 2, "Human gone" },
+    #endif
 };
 
 inline const Trigger* find(uint8_t deviceType, uint8_t triggerId)

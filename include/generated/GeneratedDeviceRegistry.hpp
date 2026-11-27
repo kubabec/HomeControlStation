@@ -24,6 +24,9 @@
 #include "devices/SegmentedLedStripWS2812/SegmentedLedStripWS2812.hpp"
 #endif
 #include "devices/WarmColdLedStrip/WarmColdLedStrip.hpp"
+#ifdef HUMAN_PRESENCE_SENSOR_SUPPORTED
+#include "devices/HumanPresenceSensor/HumanPresenceSensor.hpp"
+#endif
 #include "devices/GardenIrrigationDevice/GardenIrrigationDevice.hpp"
 
 namespace GeneratedDeviceRegistry
@@ -62,6 +65,9 @@ inline constexpr Registration kEnabledTypes[] = {
     {53, "SegmentedLedStrip", true, 0u},
     #endif
     {54, "WarmColdLedStrip", true, 0u},
+    #ifdef HUMAN_PRESENCE_SENSOR_SUPPORTED
+    {55, "HumanPresenceSensor", true, 0u},
+    #endif
     {60, "Garden Irrigation", true, 2500u},
 };
 
@@ -102,6 +108,18 @@ inline uint16_t readU16(const uint8_t* bytes, size_t offset)
 {
     return static_cast<uint16_t>(bytes[offset]) |
            (static_cast<uint16_t>(bytes[offset + 1]) << 8);
+}
+
+/** @brief Hardware UART requested by a device, or zero when none is required. */
+inline uint8_t uartResource(const DeviceConfigSlotType& config)
+{
+    switch (config.deviceType)
+    {
+    #ifdef HUMAN_PRESENCE_SENSOR_SUPPORTED
+    case type_HUMAN_PRESENCE_SENSOR: return config.customBytes[0];
+    #endif
+    default: return 0;
+    }
 }
 
 /** @brief Validates all GPIO assignments declared by one active device schema. */
@@ -163,6 +181,18 @@ inline bool validateConfiguration(const DeviceConfigSlotType& config, bool* clai
             if (!claimPin(config.customBytes[7], false, candidatePins, claimedPinCount)) return false;
             if (!WarmColdLedStrip::isConfigurationValid(config)) return false;
             break;
+    #ifdef HUMAN_PRESENCE_SENSOR_SUPPORTED
+    case type_HUMAN_PRESENCE_SENSOR:
+            if (!claimPin(config.pinNumber, false, candidatePins, claimedPinCount)) return false;
+            if (config.customBytes[0] != 0 && config.customBytes[0] != 1 && config.customBytes[0] != 2) return false;
+            if (config.customBytes[0] != 0 && (config.customBytes[1] < 1 || config.customBytes[1] > 48)) return false;
+            if (config.customBytes[0] != 0 && !claimPin(config.customBytes[1], false, candidatePins, claimedPinCount)) return false;
+            if (readU16(config.customBytes, 2) < 0 || readU16(config.customBytes, 2) > 65535) return false;
+            if (config.customBytes[0] != 0 && (config.customBytes[4] < 0 || config.customBytes[4] > 15)) return false;
+            if (config.customBytes[0] != 0 && (config.customBytes[5] < 1 || config.customBytes[5] > 16)) return false;
+            if (!HumanPresenceSensor::isConfigurationValid(config)) return false;
+            break;
+    #endif
     case type_GARDEN_IRRIGATION:
             if (!claimPin(config.pinNumber, false, candidatePins, claimedPinCount)) return false;
             if (config.customBytes[0] < 0 || config.customBytes[0] > 48) return false;
@@ -207,6 +237,10 @@ inline std::unique_ptr<Device> create(
     #endif
     case type_WARMCOLDLEDSTRIP:
             return std::unique_ptr<Device>(new WarmColdLedStrip(config, context.persistentDataChanged));
+    #ifdef HUMAN_PRESENCE_SENSOR_SUPPORTED
+    case type_HUMAN_PRESENCE_SENSOR:
+            return std::unique_ptr<Device>(new HumanPresenceSensor(config, GeneratedDigitalEventTriggers::bind(config.deviceType, config.deviceId, config.deviceName, context.getNodeMacAddress, context.fireDigitalEventWithSource)));
+    #endif
     case type_GARDEN_IRRIGATION:
             return std::unique_ptr<Device>(new GardenIrrigationDevice(config));
     default:

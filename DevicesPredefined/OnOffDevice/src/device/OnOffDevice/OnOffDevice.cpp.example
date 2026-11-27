@@ -70,7 +70,7 @@ void OnOffDevice::off()
     isOn = false;
     if (brightnessLevelSupport)
     {
-        brightnessLevelBackupWhenOff = brightnessLevel; // Save current brightness level
+        if (brightnessLevel > 0) brightnessLevelBackupWhenOff = brightnessLevel;
         brightnessLevelTarget = 0;                      // Zapisujemy aktualną jasność
         Logger::log("brightnessLevelBackupWhenOff: " + String(brightnessLevelBackupWhenOff));
         Logger::log("Triggering brightness change to 0");
@@ -146,7 +146,7 @@ void OnOffDevice::changeBrightness(int requestedBrightness)
 {
     Logger::log("Requested: " + String(requestedBrightness));
     brightnessLevelTarget = requestedBrightness;
-    brightnessLevelBackupWhenOff = requestedBrightness; // Save current brightness level
+    if (requestedBrightness > 0) brightnessLevelBackupWhenOff = requestedBrightness;
     float brightnessDelta = abs(brightnessLevelTarget - brightnessLevel);
     brightnessStepDurationMS = brightnessDelta > 0.0f
         ? static_cast<unsigned long>(brightnessChangeTime / brightnessDelta)

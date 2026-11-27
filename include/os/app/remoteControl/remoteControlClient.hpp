@@ -10,6 +10,7 @@
 #include <optional>
 
 #define TIME_TO_ASK_FOR_DISCOVERY 45000 // 45s
+#define DISCOVERY_RETRY_INTERVAL_MS 500
 
 /**
  * @file include/os/app/remoteControl/remoteControlClient.hpp
@@ -61,6 +62,9 @@ class RemoteControlClient
      * Timestamp of the last observed master activity.
      */
     static unsigned long lastMasterActivityTime;
+    static unsigned long lastDiscoveryRequestTime;
+    static bool discoveryComplete;
+    static bool detailedRequestReceived;
 
     /**
      * Last IP address from which a valid master packet was received.

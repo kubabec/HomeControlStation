@@ -19,6 +19,9 @@
 #include "generated/widgets/GeneratedSegmentedLedStripWidget.hpp"
 #endif
 #include "generated/widgets/GeneratedWarmColdLedStripWidget.hpp"
+#ifdef HUMAN_PRESENCE_SENSOR_SUPPORTED
+#include "generated/widgets/GeneratedHumanPresenceSensorWidget.hpp"
+#endif
 #include "generated/widgets/GeneratedGarden_IrrigationWidget.hpp"
 
 /** @brief Builds the JavaScript widget bundle and generated type dispatcher. */
@@ -37,6 +40,9 @@ widgets += generatedWindowDoorSensorWidgetJs;
 widgets += generatedSegmentedLedStripWidgetJs;
 #endif
 widgets += generatedWarmColdLedStripWidgetJs;
+#ifdef HUMAN_PRESENCE_SENSOR_SUPPORTED
+widgets += generatedHumanPresenceSensorWidgetJs;
+#endif
 widgets += generatedGarden_IrrigationWidgetJs;
     widgets += "function renderGeneratedDeviceWidget(deviceContainer,device){switch(Number(device.devType)){";
     widgets += "case 43: generateOnOffWidget(deviceContainer,device); return true;";
@@ -51,6 +57,9 @@ widgets += "case 45: generateTempWidget(deviceContainer,device); return true;";
 widgets += "case 53: generateSegmentedLedStripWidget(deviceContainer,device); return true;";
 #endif
     widgets += "case 54: generateWarmColdLedStripWidget(deviceContainer,device); return true;";
+    #ifdef HUMAN_PRESENCE_SENSOR_SUPPORTED
+widgets += "case 55: generateHumanPresenceSensorWidget(deviceContainer,device); return true;";
+#endif
     widgets += "case 60: generateGardenIrrigationWidget(deviceContainer,device); return true;";
     widgets += "default:return false;}}";
     return widgets;

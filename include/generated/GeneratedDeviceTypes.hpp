@@ -17,6 +17,7 @@ enum DevType : uint8_t
     type_WINDOW_DOOR_SENSOR = 50,
     type_SEGMENTED_LED_STRIP = 53,
     type_WARMCOLDLEDSTRIP = 54,
+    type_HUMAN_PRESENCE_SENSOR = 55,
     type_GARDEN_IRRIGATION = 60
 };
 
@@ -36,6 +37,7 @@ inline constexpr DeviceTypeInfo kKnownTypes[] = {
     {50, "WindowDoorSensor"},
     {53, "SegmentedLedStrip"},
     {54, "WarmColdLedStrip"},
+    {55, "HumanPresenceSensor"},
     {60, "Garden Irrigation"}
 };
 

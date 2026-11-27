@@ -25,7 +25,7 @@ RequestProcessor RemoteControlServer::requestProcessor;
 uint64_t RemoteControlServer::detailedDataPendingNodeMAC;
 
 uint8_t RemoteControlServer::requestIdCounter = 0; // Inicjalizacja zmiennej statycznej poza klasą^^^^^^^^^^^^^^^^^^^^^^
-uint64_t RemoteControlServer::lastKeepAliveRequestTime = 0;
+uint32_t RemoteControlServer::lastKeepAliveRequestTime = 0;
 
 #define KEEP_ALIVE_INTERVAL 2300              // 2,3s
 #define TIME_TO_REPEAT_DISCOVERY_REQUEST 30000 // 30s
@@ -149,7 +149,8 @@ void RemoteControlServer::requestKeepAliveData()
 
     for (auto &node : remoteNodes)
     {
-        if ((millis() - node.second.lastKeepAliveRequestedTime) > TIME_TO_REPEAT_KEEP_ALIVE_REQEST)
+        if (node.second.isDeviceCollectionCompleted &&
+            (static_cast<uint32_t>(millis()) - node.second.lastKeepAliveRequestedTime) > TIME_TO_REPEAT_KEEP_ALIVE_REQEST)
         {
             targetNodeIp = node.second.nodeIpAddress;
             node.second.lastKeepAliveRequestedTime = millis();
@@ -170,6 +171,16 @@ void RemoteControlServer::requestKeepAliveData()
 // Funkcja obsługująca stan zadznia danych poczatkowych
 void RemoteControlServer::handleRequestNodeInitialDataState()
 {
+    std::vector<uint64_t> nodesToBeRemoved;
+    handleDetailedDataRefreshMech(nodesToBeRemoved);
+    for (uint64_t mac : nodesToBeRemoved)
+    {
+        Logger::log("RCServer:// Removing node after discovery refresh failed");
+        remoteNodes.erase(mac);
+        updateDeviceDescriptionSignal();
+        updateNetworkNodesInformationSignal();
+    }
+
     if ((millis() - requestInitialDataTimer) > TIME_TO_REPEAT_INITIAL_DATA_REQEST)
     {
         requestNodeInitialData();
@@ -219,6 +230,7 @@ void RemoteControlServer::handleRequestNodeDetailedDataState()
         }
 
         updateDeviceDescriptionSignal();
+        updateNetworkNodesInformationSignal();
     }
 
     // This will either wait for all to complete or timeout after specific number of repeat requests
@@ -245,7 +257,7 @@ void RemoteControlServer::handleKeepAliveState()
 
     // Keep some time distance between subsequent keep alive requests
 
-    if ((millis() - lastKeepAliveRequestTime) > KEEP_ALIVE_INTERVAL)
+    if ((static_cast<uint32_t>(millis()) - lastKeepAliveRequestTime) > KEEP_ALIVE_INTERVAL)
     {
         requestKeepAliveData();
         lastKeepAliveRequestTime = millis();
@@ -253,7 +265,7 @@ void RemoteControlServer::handleKeepAliveState()
 
     for (auto &node : remoteNodes)
     {
-        if (millis() - node.second.lastKeepAliveReceivedTime > (4 * TIME_TO_REPEAT_KEEP_ALIVE_REQEST))
+        if (static_cast<uint32_t>(millis()) - node.second.lastKeepAliveReceivedTime > (4 * TIME_TO_REPEAT_KEEP_ALIVE_REQEST))
         {
             nodesToBeRemoved.push_back(node.first);
         }
@@ -268,6 +280,7 @@ void RemoteControlServer::handleKeepAliveState()
         {
             if (remoteNodes.find(MAC) != remoteNodes.end())
             {
+                if (detailedDataPendingNodeMAC == MAC) detailedDataPendingNodeMAC = 0;
                 remoteNodes.erase(MAC);
 
                 char macStr[18];
@@ -287,6 +300,7 @@ void RemoteControlServer::handleKeepAliveState()
         }
 
         updateDeviceDescriptionSignal();
+        updateNetworkNodesInformationSignal();
     }
 
     static unsigned long lastDiscoveryRequestTime = 0;
@@ -299,29 +313,29 @@ void RemoteControlServer::handleKeepAliveState()
 
 void RemoteControlServer::handleDetailedDataRefreshMech(std::vector<uint64_t> &nodesToBeRemoved)
 {
+    static unsigned long lastDetailedDataRequestTime = 0;
+    static uint8_t detailedDataRefresh_retryCount = 0;
     if (detailedDataPendingNodeMAC == 0 && /* No refresh ongoing */
         !pendingDDRefreshNodeMACs.empty() /* There is at least some node waiting for refresh */)
     {
-        if (remoteNodes.find(pendingDDRefreshNodeMACs.front()) != remoteNodes.end())
+        auto node = remoteNodes.find(pendingDDRefreshNodeMACs.front());
+        if (node != remoteNodes.end() && !node->second.isDeviceCollectionCompleted)
         {
             Logger::log("{RCServer}Starting detailed data refresh for node IP : " + remoteNodes.find(pendingDDRefreshNodeMACs.front())->second.nodeIpAddress.toString());
             detailedDataPendingNodeMAC = pendingDDRefreshNodeMACs.front(); /* Start refresh for first in the queue */
             pendingDDRefreshNodeMACs.pop();                                /* Remove already processed */
 
             remoteNodes.find(detailedDataPendingNodeMAC)->second.devicesCollection.clear(); // czyścimy wektor z urzadzeniami na danym MAC
+            detailedDataRefresh_retryCount = 0;
+            lastDetailedDataRequestTime = millis() - 1001;
         }
         else
         {
             // Node not found, remove from queue
-            Logger::log("{RCServer} Node for detailed data refresh not exists, removing from queue.");
+            Logger::log("{RCServer} Node for detailed data refresh is absent or already complete, removing from queue.");
             pendingDDRefreshNodeMACs.pop();
         }
     }
-
-    /* Time snapshot to do not overload the network and pause between following frames */
-    static unsigned long lastDetailedDataRequestTime = 0;
-    /* Timeout retry counter */
-    static uint8_t detailedDataRefresh_retryCount = 0;
 
     /* Detailed data from specific slave must be collected ?*/
     if (detailedDataPendingNodeMAC != 0)
@@ -334,7 +348,6 @@ void RemoteControlServer::handleDetailedDataRefreshMech(std::vector<uint64_t> &n
                 /* Maximum number of times to ask for detailed data exceeded */
                 /* Node to be removed from the list */
                 nodesToBeRemoved.push_back(detailedDataPendingNodeMAC);
-                detailedDataPendingNodeMAC = 0;
                 if (remoteNodes.find(detailedDataPendingNodeMAC) != remoteNodes.end())
                 {
                     MessageUDP::IPAddr ip = remoteNodes.find(detailedDataPendingNodeMAC)->second.nodeIpAddress;
@@ -344,8 +357,8 @@ void RemoteControlServer::handleDetailedDataRefreshMech(std::vector<uint64_t> &n
                 else
                 {
                     Logger::log("Removing slave due to detailed data refresh failure");
-                    nodesToBeRemoved.push_back(detailedDataPendingNodeMAC);
                 }
+                detailedDataPendingNodeMAC = 0;
             }
             else
             {
@@ -373,7 +386,7 @@ void RemoteControlServer::processUDPMessage(MessageUDP &msg)
 {
 
     // is handshake message ?
-    if (msg.getId() == RESPONSE_NODE_INITIAL_DATA && (currentState == STATE_REQUEST_NODE_INITIAL_DATA || currentState == STATE_KEEP_ALIVE))
+    if (msg.getId() == RESPONSE_NODE_INITIAL_DATA)
     {
         handleHandShakeCommunication(msg);
     }
@@ -384,7 +397,7 @@ void RemoteControlServer::processUDPMessage(MessageUDP &msg)
         handleSlaveAliveMonitoring(msg);
     }
 
-    if (msg.getId() == RESPONSE_NODE_DETAILED_DATA_FROM_SPECIFIC_SLAVE && (currentState == STATE_REQUEST_NODE_DETAILED_DATA || currentState == STATE_KEEP_ALIVE))
+    if (msg.getId() == RESPONSE_NODE_DETAILED_DATA_FROM_SPECIFIC_SLAVE)
     {
         handleDetailedDataUpdate(msg);
     }
@@ -398,7 +411,7 @@ void RemoteControlServer::processUDPMessage(MessageUDP &msg)
         // Logger::log("<-RC_RESPONSE");
     }
 
-    if (msg.getId() == DISCOVER_ME_MESSAGE && currentState == STATE_KEEP_ALIVE)
+    if (msg.getId() == DISCOVER_ME_MESSAGE)
     {
         MessageUDP::IPAddr ip = msg.getIPAddress();
         Logger::log("{RCServer} Received DISCOVER_ME_MESSAGE, sending discovery request to " + ip.toString());
@@ -421,8 +434,8 @@ void RemoteControlServer::handleHandShakeCommunication(MessageUDP &msg)
             RemoteNodeInformation nodeInfo{
                 .numberOfDevices = receivedInitialData.numberOfDevices,
                 .nodeIpAddress = msg.getIPAddress(),
-                .lastKeepAliveRequestedTime = millis(),
-                .lastKeepAliveReceivedTime = millis(),
+                .lastKeepAliveRequestedTime = static_cast<uint32_t>(millis()),
+                .lastKeepAliveReceivedTime = static_cast<uint32_t>(millis()),
                 .lastKnownNodeHash = receivedInitialData.nodeHash};
 
             remoteNodes.insert({receivedInitialData.macAddress, nodeInfo});
@@ -430,11 +443,41 @@ void RemoteControlServer::handleHandShakeCommunication(MessageUDP &msg)
             String ipString = String((int)nodeInfo.nodeIpAddress.octet1) + "." + String((int)nodeInfo.nodeIpAddress.octet2) + "." + String((int)nodeInfo.nodeIpAddress.octet3) + "." + String((int)nodeInfo.nodeIpAddress.octet4);
             Logger::log("New Node discovered : {" + ipString + "}");
 
-            // Queue detailed data refresh for this node
-            triggerDDRefresh(receivedInitialData.macAddress);
+            if (receivedInitialData.numberOfDevices == 0)
+            {
+                remoteNodes[receivedInitialData.macAddress].isDeviceCollectionCompleted = true;
+                sendDiscoveryComplete(receivedInitialData.macAddress);
+            }
+            else
+            {
+                triggerDDRefresh(receivedInitialData.macAddress);
+            }
         }
         else
         {
+            auto &node = remoteNodes.find(receivedInitialData.macAddress)->second;
+            node.lastKeepAliveReceivedTime = millis();
+            if (!(node.nodeIpAddress == msg.getIPAddress()))
+            {
+                node.nodeIpAddress = msg.getIPAddress();
+                updateNetworkNodesInformationSignal();
+            }
+            if (node.numberOfDevices != receivedInitialData.numberOfDevices ||
+                node.lastKnownNodeHash != receivedInitialData.nodeHash)
+            {
+                node.numberOfDevices = receivedInitialData.numberOfDevices;
+                node.lastKnownNodeHash = receivedInitialData.nodeHash;
+                if (detailedDataPendingNodeMAC == receivedInitialData.macAddress)
+                    detailedDataPendingNodeMAC = 0;
+                node.devicesCollection.clear();
+                if (node.numberOfDevices == 0)
+                {
+                    node.isDeviceCollectionCompleted = true;
+                    updateDeviceDescriptionSignal();
+                }
+                else triggerDDRefresh(receivedInitialData.macAddress);
+            }
+            if (node.isDeviceCollectionCompleted) sendDiscoveryComplete(receivedInitialData.macAddress);
         }
     }
     else
@@ -455,7 +498,8 @@ void RemoteControlServer::handleDetailedDataUpdate(MessageUDP &msg)
         {
 
             /* sprawdz czy jest w mapie Node dla ktorego dostalismy description*/
-            if (remoteNodes.find(receivedDescription.macAddress) == remoteNodes.end())
+            if (remoteNodes.find(receivedDescription.macAddress) == remoteNodes.end() ||
+                detailedDataPendingNodeMAC != receivedDescription.macAddress)
             {
                 // not found
                 Logger::log("Received Node ID Not Found");
@@ -465,6 +509,7 @@ void RemoteControlServer::handleDetailedDataUpdate(MessageUDP &msg)
                 // found
                 /* do zmiennej collectionVecRef przypisujemy referencje do wlasciwej kolekcji (wektora) device'ow dla otrzymanego MAC */
                 std::vector<DeviceDescription> &collectionVecRef = remoteNodes.find(receivedDescription.macAddress)->second.devicesCollection;
+                remoteNodes.find(receivedDescription.macAddress)->second.lastKeepAliveReceivedTime = millis();
                 bool isDeviceAlreadyInCollection = false;
                 /* prawdz czy otrzymanego dvice nie ma juz w kolekcji*/
                 for (auto &device : collectionVecRef)
@@ -485,6 +530,7 @@ void RemoteControlServer::handleDetailedDataUpdate(MessageUDP &msg)
                         detailedDataPendingNodeMAC = 0; /* reset ID to do not repeat the requests anymore */
                         remoteNodes.find(receivedDescription.macAddress)->second.isDeviceCollectionCompleted = true;
                         updateDeviceDescriptionSignal();
+                        sendDiscoveryComplete(receivedDescription.macAddress);
                     }
                 }
                 else
@@ -566,17 +612,32 @@ void RemoteControlServer::triggerDDRefresh(uint64_t macAddr)
 {
     /* Add node id for which DetailedData shall be refreshed ,
     Refresh procedure takes place in handleDetailedDataRefreshMech() */
-    pendingDDRefreshNodeMACs.push(macAddr);
+    auto node = remoteNodes.find(macAddr);
+    if (node != remoteNodes.end())
+    {
+        node->second.isDeviceCollectionCompleted = false;
+        if (detailedDataPendingNodeMAC == macAddr) return;
+        auto pending = pendingDDRefreshNodeMACs;
+        while (!pending.empty())
+        {
+            if (pending.front() == macAddr) return;
+            pending.pop();
+        }
+        pendingDDRefreshNodeMACs.push(macAddr);
+    }
+}
+
+void RemoteControlServer::sendDiscoveryComplete(uint64_t mac)
+{
+    auto node = remoteNodes.find(mac);
+    if (node == remoteNodes.end() || !node->second.isDeviceCollectionCompleted) return;
+    MessageUDP message(NODE_DISCOVERY_COMPLETE, node->second.nodeIpAddress, 9001);
+    message.pushData(reinterpret_cast<uint8_t *>(&mac), sizeof(mac));
+    NetworkDriver::send(message);
 }
 
 bool RemoteControlServer::processPendingRequest(RcRequest &request)
 {
-    /* fake update of slaves activity to do not lost communication when other requests are being processed */
-    for (auto &remoteNode : remoteNodes)
-    {
-        remoteNode.second.lastKeepAliveReceivedTime = millis();
-    }
-
     // get target node IP based on MAC
     MessageUDP::IPAddr targetNodeIp{NETWORK_BROADCAST};
     if (remoteNodes.find(request.getRequestNodeMAC()) != remoteNodes.end())
@@ -602,9 +663,13 @@ void RemoteControlServer::processReceivedRcResponse(MessageUDP &msg)
         if (response.isValid())
         {
             /* Does received response match currently processed request? */
-            if (pendingRequestsQueue.front().getRequestId() == response.getResponseId() &&
-                pendingRequestsQueue.front().getRequestType() == response.getRequestType())
+            if (!pendingRequestsQueue.empty() &&
+                pendingRequestsQueue.front().getRequestId() == response.getResponseId() &&
+                pendingRequestsQueue.front().getRequestType() == response.getRequestType() &&
+                pendingRequestsQueue.front().getRequestNodeMAC() == response.getResponseNodeMAC())
             {
+                auto node = remoteNodes.find(response.getResponseNodeMAC());
+                if (node != remoteNodes.end()) node->second.lastKeepAliveReceivedTime = millis();
                 /* remove processed request as we received the response */
                 pendingRequestsQueue.pop();
                 Logger::log("RCS:// Request response received");

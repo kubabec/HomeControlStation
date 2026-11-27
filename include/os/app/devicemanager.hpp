@@ -60,7 +60,8 @@ class DeviceManager
         DeviceConfigSlotType& nvmData,
         uint8_t configSlotID,
         bool* claimedPins,
-        size_t claimedPinCount);
+        size_t claimedPinCount,
+        bool* claimedUarts);
 
 
 public:

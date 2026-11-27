@@ -35,6 +35,7 @@ public:
     }
 
     size_t length() const { return value_.length(); }
+    String substring(size_t start, size_t end) const { return value_.substr(start, end - start); }
     const char* c_str() const { return value_.c_str(); }
     void getBytes(uint8_t* destination, size_t length) const
     {

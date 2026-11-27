@@ -204,7 +204,14 @@ let isNotificationPollingActive = 1;\
         if (fieldsToShow) {\
             fieldsToShow.classList.add('visible');\
         }\
+        updateConditionalFields(deviceContainer);\
     };\
+    function updateConditionalFields(container) {\
+        container.querySelectorAll('[data-show-field]').forEach(field => {\
+            const control = document.getElementById(field.dataset.showField);\
+            field.style.display = control && control.value !== field.dataset.showNot ? '' : 'none';\
+        });\
+    }\
     function roomMappingCreateString(count)\
     {\
         let roomMappings = [];\
@@ -230,6 +237,7 @@ let isNotificationPollingActive = 1;\
     };\
     window.onload = function() {\
         document.querySelectorAll('.device-container').forEach(container => {\
+            container.addEventListener('change', function() { updateConditionalFields(container); });\
             var checkbox = container.querySelector('input[type=\"checkbox\"]');\
             if (!checkbox || !container.querySelector('.status-text')) return;\
             toggleDeviceConfig(checkbox);\

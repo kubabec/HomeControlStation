@@ -14,7 +14,7 @@ void HomeLightHttpServer::parameterizedHandler_newSetupJson(String &request, WiF
   client.println("Content-Type: application/json");
   client.println("Connection: close");
   client.println();
-  client.println(success ? "{\"ok\":true}" : "{\"ok\":false,\"error\":\"Invalid configuration or conflicting GPIO pins. Check both pins and PWM ranges.\"}");
+  client.println(success ? "{\"ok\":true}" : "{\"ok\":false,\"error\":\"Invalid configuration or conflicting GPIO or UART resources. Check device settings and pins.\"}");
   client.stop();
 }
 

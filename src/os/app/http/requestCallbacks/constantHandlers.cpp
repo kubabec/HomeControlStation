@@ -911,6 +911,17 @@ void HomeLightHttpServer::constantHandler_unmappedEvents(WiFiClient &client)
                    String(index) + "')\">Copy</button></td></tr>");
   }
 
+  client.println("</tbody></table><h3>Recent event actions</h3>"
+                 "<table class=\"table-graphite\"><thead><tr><th>Time</th><th>Event ID</th><th>Mapping</th>"
+                 "<th>Device</th><th>Status</th><th>Result code</th></tr></thead><tbody>");
+  const auto &history = DigitalEventReceiver::getActionHistory();
+  if (history.empty()) client.println("<tr><td colspan=\"6\">No event actions during this power cycle.</td></tr>");
+  for (auto it = history.rbegin(); it != history.rend(); ++it)
+  {
+    client.println("<tr><td>" + it->time + "</td><td>" + String((unsigned long long)it->eventId) +
+                   "</td><td>" + String((int)it->mappingId) + "</td><td>" + String((int)it->deviceId) +
+                   "</td><td>" + it->state + "</td><td>" + (it->result < 0 ? String("-") : String(it->result)) + "</td></tr>");
+  }
   client.println("</tbody></table><a href=\"/digBtn\" class=\"button\">Event mappings</a>"
                  "<a href=\"/config\" class=\"button\">BACK</a></div>");
   client.println(R"SCRIPT(

@@ -49,6 +49,15 @@ class DigitalEventTransmitter
 
     /** Earliest time at which another queued event may become active. */
     static unsigned long nextTransmissionTime;
+    static uint32_t sessionId;
+    static uint32_t eventSequence;
+    static uint8_t v2Attempts;
+    static bool activeV2;
+    static bool masterSupportsV2;
+    static MessageUDP::IPAddr v2MasterIp;
+    static MessageUDP::IPAddr activeV2MasterIp;
+    static unsigned long lastCapabilityProbe;
+    static void probeCapability();
 
     /** Sends the active occurrence without changing its transmission identifier. */
     static void sendActiveEvent();

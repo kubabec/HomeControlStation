@@ -1,4 +1,4 @@
-#include <os/app/DeviceProvider.hpp>
+#include <os/app/deviceProvider.hpp>
 #include <os/Logger.hpp>
 #include "esp_heap_caps.h"
 
@@ -50,6 +50,11 @@ void DeviceProvider::init()
             [](uint8_t deviceId, DeviceServicesType request, ServiceParameters_set3 params)
         {
             return DeviceProvider::service(deviceId, request, params);
+        },
+        .serviceCall_set1_owned =
+            [](uint8_t deviceId, DeviceServicesType request, ServiceParameters_set1 params, const void *owner)
+        {
+            return DeviceProvider::serviceOwned(deviceId, request, params, owner);
         }};
 
     /* Push prepared service API to DataContainer */
@@ -504,6 +509,21 @@ ServiceRequestErrorCode DeviceProvider::service(
         }
     }
 
+    return SERV_GENERAL_FAILURE;
+}
+
+ServiceRequestErrorCode DeviceProvider::serviceOwned(
+    uint8_t deviceId, DeviceServicesType serviceType, ServiceParameters_set1 param, const void *owner)
+{
+    if (serviceType == DEVSERVICE_ROOM_STATE_CHANGE) return service(deviceId, serviceType, param);
+    const DeviceTranslationDetails details = getOriginalIdFromUnique(deviceId);
+    if (details.originalID == 255) return SERV_GENERAL_FAILURE;
+    const auto api = std::any_cast<DeviceServicesAPI>(DataContainer::getSignalValue(
+        details.isLocal ? SIG_LOCAL_DEVICE_SERVICES : SIG_REMOTE_DEVICE_SERVICES));
+    if (details.isLocal) return api.serviceCall_set1(details.originalID, serviceType, param);
+    if (isRCServer && api.serviceCall_set1_owned)
+        return api.serviceCall_set1_owned(details.originalID, serviceType, param, owner);
+    Logger::log("DeviceProvider:// Owned remote service unavailable");
     return SERV_GENERAL_FAILURE;
 }
 
