@@ -62,7 +62,7 @@ endif()
 option(HCS_PRESENCE_ONLY "Build focused HumanPresenceSensor tests" OFF)
 if(HCS_PRESENCE_ONLY)
     add_executable(presence_tests
-        TestMain.cpp Arduino.cpp LoggerStub.cpp HumanPresenceSensorTests.cpp
+        TestMain.cpp Arduino.cpp LoggerStub.cpp HumanPresenceSensorTests.cpp RuntimeStateTests.cpp
         "${PROJECT_ROOT}/src/device/HumanPresenceSensor/HumanPresenceSensor.cpp")
     target_include_directories(presence_tests PRIVATE
         "${CMAKE_CURRENT_LIST_DIR}/stubs" "${PROJECT_ROOT}/include")
@@ -129,6 +129,7 @@ add_executable(host_tests
     TestMain.cpp
     Arduino.cpp
     OsTests.cpp
+    RuntimeStateTests.cpp
     NotificationTests.cpp
     ActiveDeviceTests.cpp
     HumanPresenceSensorTests.cpp

@@ -529,6 +529,13 @@ void RemoteControlServer::handleDetailedDataUpdate(MessageUDP &msg)
                     {
                         detailedDataPendingNodeMAC = 0; /* reset ID to do not repeat the requests anymore */
                         remoteNodes.find(receivedDescription.macAddress)->second.isDeviceCollectionCompleted = true;
+                        auto pending = pendingDDRefreshNodeMACs;
+                        while (!pending.empty())
+                        {
+                            if (pending.front() == receivedDescription.macAddress)
+                                remoteNodes.find(receivedDescription.macAddress)->second.isDeviceCollectionCompleted = false;
+                            pending.pop();
+                        }
                         updateDeviceDescriptionSignal();
                         sendDiscoveryComplete(receivedDescription.macAddress);
                     }
@@ -616,7 +623,6 @@ void RemoteControlServer::triggerDDRefresh(uint64_t macAddr)
     if (node != remoteNodes.end())
     {
         node->second.isDeviceCollectionCompleted = false;
-        if (detailedDataPendingNodeMAC == macAddr) return;
         auto pending = pendingDDRefreshNodeMACs;
         while (!pending.empty())
         {
@@ -767,7 +773,11 @@ void RemoteControlServer::updateSlaveInformation(DeviceDescription &deviceDescri
     if (remoteNodes.find(macOfUpdatedSlave) != remoteNodes.end())
     {
         std::vector<DeviceDescription> &slaveDevices = remoteNodes.find(macOfUpdatedSlave)->second.devicesCollection;
-        remoteNodes.find(macOfUpdatedSlave)->second.lastKnownNodeHash = newNodeHash; /* update hash */
+        if (remoteNodes.find(macOfUpdatedSlave)->second.lastKnownNodeHash != newNodeHash)
+        {
+            triggerDDRefresh(macOfUpdatedSlave);
+            remoteNodes.find(macOfUpdatedSlave)->second.lastKnownNodeHash = newNodeHash;
+        }
         for (auto &device : slaveDevices)
         {
             if (device.deviceId == deviceDescription.deviceId)

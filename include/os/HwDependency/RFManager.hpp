@@ -7,6 +7,7 @@
 
 #include <Arduino.h>
 #include <set>
+#include "os/HwDependency/RFPressTracker.hpp"
 /**
  * @struct RFButtonInfo
  * @brief Describes a learned RF button code and its protocol parameters.
@@ -53,33 +54,17 @@ enum RFManagerState{
     e_RF_IDLE
 };
 /**
- * @struct RFReceptionEvent
- * @brief Captures a complete RF event window from start to end.
+ * @struct RFReceptionFrame
+ * @brief Captures a decoded RF frame and its reception time.
  */
 
-struct RFReceptionEvent{
-    /**
-     * Button identifier that triggered the event.
-     */
-    uint32_t buttonUniqueNumber{0};
-
-    /**
-     * Time when the RF pulse sequence began.
-     */
-    long startTime{0};
-
-    /**
-     * Time when the RF pulse sequence completed.
-     */
-    long endTime{0};
+struct RFReceptionFrame {
+    RFButtonInfo button;
+    uint32_t receivedAt;
 };
 
 #define MAX_RF_BUTTONS_STORED 15
-#define RF_BUTTONS_CLICK_WHILE_LEARNING 3
 #define TIMEOUT_RF_BUTTON_LEARNING_MS 30000
-#define TIME_BETWEEN_EVENTS_MS 2000
-#define TIME_FOR_LONG_PRESS_MS 600
-#define TIME_TO_COMPLETE_EVENT 200
 /**
  * @class RFManager
  * @brief Learns and recognizes RF event codes used by the Home Control Station.
@@ -103,17 +88,10 @@ class RFManager
     /**
      * Timestamp of the last completed RF event.
      */
-    static unsigned long lastEventCompletionTime;
+    static RFPressTracker pressTracker;
 
-    /**
-     * Set of RF button signatures learned and kept in the station memory.
-     */
+    /** Set of RF button signatures learned and kept in the station memory. */
     static std::set<RFButtonInfo> connectedButtons;
-
-    /**
-     * Current reception event used while decoding a new RF signal.
-     */
-    static RFReceptionEvent currentReceptionEvent;
 
     /**
      * Restores learned RF buttons from the persistent NVM payload.
@@ -134,26 +112,18 @@ class RFManager
      * @return Learned button definition extracted from the incoming signal.
      */
     static RFButtonInfo receiveButtonSignal();
+    static void receiverTask(void* unused);
 
     /**
      * Handles the RF learning state and waits for a complete button pattern.
      */
-    static void handleLearningState();
+    static void handleLearningState(const RFReceptionFrame& frame);
 
     /**
      * Handles the active idle state while waiting for new RF transmissions.
      */
-    static void handleIdleState();
-
-    /**
-     * Resets the current RF event window before starting a new capture.
-     */
-    static void resetReceptionEvent();
-
-    /**
-     * Evaluates the decoded event and decides whether it is a learned action or a new capture.
-     */
-    static void evaluateButtonEvent();
+    static void handleIdleState(const RFReceptionFrame& frame);
+    static void fireEvent(uint64_t eventId);
 
 public:
     /**
@@ -170,6 +140,9 @@ public:
      * Releases runtime state and stops the RF manager.
      */
     static void deinit();
+
+    /** Saves learned buttons without stopping reception. */
+    static void flushNvmData();
 
     /**
      * Begins the learning sequence for a new RF button.

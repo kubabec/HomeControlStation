@@ -3,6 +3,7 @@
 #include <os/Logger.hpp>
 #include "esp_adc_cal.h"
 #include "build_info.h"
+#include "os/tools/RuntimeNodeHash.hpp"
 
 #include <HTTPClient.h>
 #include <ArduinoJson.h>
@@ -309,7 +310,7 @@ void OperatingSystem::saveNvmData()
     ConfigProvider::flushNvmData();
 
     DigitalEventReceiver::deinit();
-    RFManager::deinit();
+    RFManager::flushNvmData();
 }
 
 void OperatingSystem::performReset()
@@ -384,7 +385,7 @@ void OperatingSystem::handleSecurityAccessLevelExpiration()
 /* Funkcja do obliczenia unikalnego identyfikatora (hasha) dla bieżącego stanu systemu.*/
 uint16_t OperatingSystem::calculateRuntimeNodeHash()
 {
-    uint64_t hash = 0;
+    RuntimeNodeHash hash;
 
     // hash += uniqueLifecycleId;
 
@@ -394,18 +395,12 @@ uint16_t OperatingSystem::calculateRuntimeNodeHash()
         if (auto p = std::any_cast<NodeConfiguration>(&localAny))
         {
             NodeConfiguration configuration = *p;
-            hash += configuration.isHttpServer;
-            hash += configuration.isRcServer;
-            hash += configuration.networkCredentialsAvailable;
-            hash += configuration.nodeType;
-            for (uint8_t idx = 0; idx < configuration.networkSSID.length(); idx++)
-            {
-                hash += configuration.networkSSID.charAt(idx);
-            }
-            for (uint8_t idx = 0; idx < configuration.networkPassword.length(); idx++)
-            {
-                hash += configuration.networkPassword.charAt(idx);
-            }
+            hash.addByte(configuration.isHttpServer);
+            hash.addByte(configuration.isRcServer);
+            hash.addByte(configuration.networkCredentialsAvailable);
+            hash.addByte(configuration.nodeType);
+            hash.addString(configuration.networkSSID);
+            hash.addString(configuration.networkPassword);
         }
         else
         {
@@ -420,17 +415,7 @@ uint16_t OperatingSystem::calculateRuntimeNodeHash()
             std::vector<DeviceDescription> devicesVector = *p;
             for (auto &device : devicesVector)
             {
-                hash += device.deviceId;
-                hash += device.macAddress;
-                hash += device.isEnabled;
-                for (uint8_t idx = 0; idx < NUMBER_OF_CUSTOM_BYTES_IN_DESCRIPTION; idx++)
-                {
-                    hash += device.customBytes[idx];
-                }
-                for (uint8_t idx = 0; idx < device.deviceName.length(); idx++)
-                {
-                    hash += device.deviceName.charAt(idx);
-                }
+                hash.addDevice(device);
             }
         }
         else
@@ -438,13 +423,11 @@ uint16_t OperatingSystem::calculateRuntimeNodeHash()
         }
     }
 
-    // Logger::log("Hash : " + String((int)hash));
-
-    memcpy(&runtimeNodeHash, &hash, sizeof(uint16_t));
+    runtimeNodeHash = hash.get();
     DataContainer::setSignalValue(SIG_RUNTIME_NODE_HASH, static_cast<uint16_t>(runtimeNodeHash));
     // Logger::log("New hash : " + String((int)hash));
 
-    return hash;
+    return runtimeNodeHash;
 }
 
 void OperatingSystem::requestSecurityAccessLevelChangeViaString(String password)

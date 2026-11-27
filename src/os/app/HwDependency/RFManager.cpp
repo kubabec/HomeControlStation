@@ -1,6 +1,10 @@
 #include "os/HwDependency/RFManager.hpp"
 #include <functional>
 #include <RCSwitch.h>
+#include <atomic>
+#include <freertos/FreeRTOS.h>
+#include <freertos/queue.h>
+#include <freertos/task.h>
 
 #define NVM_DATA_VALID_FLAG 179
 
@@ -12,12 +16,15 @@
 
 RFManagerState RFManager::internalState{e_RF_IDLE};
 std::set<RFButtonInfo> RFManager::connectedButtons;
-RFReceptionEvent RFManager::currentReceptionEvent;
+RFPressTracker RFManager::pressTracker;
 unsigned long RFManager::learningStateStartTime{0};
-unsigned long RFManager::lastEventCompletionTime{0};
 
 RCSwitch mySwitch = RCSwitch();
 const uint8_t RX_PIN = 4;
+static QueueHandle_t receptionQueue = nullptr;
+static TaskHandle_t receptionTask = nullptr;
+static std::atomic<uint32_t> droppedFrames{0};
+static bool receiverEnabled = false;
 
 void RFManager::init()
 {
@@ -36,6 +43,11 @@ void RFManager::init()
     uint16_t sizeOfNvm = (e_BLOCK_RFMANAGER_2 - e_BLOCK_RFMANAGER_1 + 1) * PERSISTENT_DATABLOCK_SIZE;
     /* Allocate memory for NVM data */
     uint8_t *nvmData = (uint8_t *)malloc(sizeOfNvm);
+    if (nvmData == nullptr)
+    {
+        Logger::log("RFManager:// Unable to allocate memory for NVM data loading!");
+        return;
+    }
     uint8_t offset = 0;
     for (uint8_t blockID = e_BLOCK_RFMANAGER_1; blockID <= e_BLOCK_RFMANAGER_2; blockID++)
     {
@@ -55,27 +67,25 @@ void RFManager::init()
     /* release heap buffer */
     free(nvmData);
 
-    mySwitch.enableReceive(digitalPinToInterrupt(RX_PIN));
-
     startLearning();
+    receptionQueue = xQueueCreate(64, sizeof(RFReceptionFrame));
+    mySwitch.enableReceive(digitalPinToInterrupt(RX_PIN));
+    receiverEnabled = true;
+    if (receptionQueue == nullptr ||
+        xTaskCreatePinnedToCore(receiverTask, "rfReceiver", 2048, nullptr, 1, &receptionTask, xPortGetCoreID()) != pdPASS)
+    {
+        Logger::log("RFManager:// Receiver task or queue creation failed; using main-loop polling.");
+        if (receptionQueue != nullptr) vQueueDelete(receptionQueue);
+        receptionQueue = nullptr;
+        receptionTask = nullptr;
+    }
 #endif
 }
 
-void RFManager::handleLearningState()
+void RFManager::handleLearningState(const RFReceptionFrame& frame)
 {
     UserInterfaceNotification notif;
-    if ((millis() - learningStateStartTime) > TIMEOUT_RF_BUTTON_LEARNING_MS)
-    {
-        internalState = e_RF_IDLE;
-        lastEventCompletionTime = millis();
-        notif.title = "RF Button learning expired";
-        notif.body = "Learning mode for RF buttons has expired due to timeout, no buttons were learned.";
-        notif.type = UserInterfaceNotification::WARNING;
-        // Cannot be used since SafeReset
-        // std::any_cast<UINotificationsControlAPI>(DataContainer::getSignalValue(SIG_UI_NOTIFICATIONS_CONTROL)).createNotification(notif);
-    }
-
-    RFButtonInfo receivedButton = receiveButtonSignal();
+    RFButtonInfo receivedButton = frame.button;
     if (receivedButton.buttonUniqueNumber != 0)
     {
         Logger::log("RFManager:// Received button signal during LEARNING: " + String((unsigned long)receivedButton.buttonUniqueNumber));
@@ -92,7 +102,7 @@ void RFManager::handleLearningState()
                 std::any_cast<UINotificationsControlAPI>(DataContainer::getSignalValue(SIG_UI_NOTIFICATIONS_CONTROL)).createNotification(notif);
 
                 internalState = e_RF_IDLE;
-                lastEventCompletionTime = millis();
+                pressTracker.suppressUntil(frame.receivedAt);
             }
             else
             {
@@ -108,128 +118,94 @@ void RFManager::handleLearningState()
             std::any_cast<UINotificationsControlAPI>(DataContainer::getSignalValue(SIG_UI_NOTIFICATIONS_CONTROL)).createNotification(notif);
 
             internalState = e_RF_IDLE;
-            lastEventCompletionTime = millis();
+            pressTracker.suppressUntil(frame.receivedAt);
         }
     }
 }
 
-void RFManager::evaluateButtonEvent()
+void RFManager::fireEvent(uint64_t eventId)
 {
-    uint64_t systemDigitalEventId = currentReceptionEvent.buttonUniqueNumber;
-
-    // Check if button was clicked or long pressed
-    if ((currentReceptionEvent.endTime - currentReceptionEvent.startTime) < 250)
-    {
-        // Single click event
-        systemDigitalEventId += 1; // offset for single click
-        Logger::log("RFManager:// Single click event detected for button: " + String((unsigned long)currentReceptionEvent.buttonUniqueNumber));
-    }
-    else
-    {
-        // Long press event
-        systemDigitalEventId += 2; // offset for long press
-        Logger::log("RFManager:// Long press event detected for button: " + String((unsigned long)currentReceptionEvent.buttonUniqueNumber));
-    }
-
+    if (eventId == 0) return;
     std::any_cast<std::function<void(uint64_t, const String &)>>(
-        DataContainer::getSignalValue(CBK_FIRE_DIGITAL_EVENT_WITH_SOURCE))(systemDigitalEventId, "RFManager");
+        DataContainer::getSignalValue(CBK_FIRE_DIGITAL_EVENT_WITH_SOURCE))(eventId, "RFManager");
 }
 
-void RFManager::handleIdleState()
+void RFManager::handleIdleState(const RFReceptionFrame& frame)
 {
-    static bool lastReceptionState = false;
-    static uint8_t completionCounter = 0;
-
-    if ((millis() - lastEventCompletionTime) < TIME_BETWEEN_EVENTS_MS)
-    {
-        // Prevent handling new events too quickly after last one
-        return;
-    }
-
-    RFButtonInfo receivedButton = receiveButtonSignal();
-    if (receivedButton.buttonUniqueNumber != 0)
-    {
-
-        // Is one of known buttons?
-        if (connectedButtons.find(receivedButton) != connectedButtons.end())
-        {
-            // First click detected
-            if (currentReceptionEvent.buttonUniqueNumber == 0)
-            {
-                currentReceptionEvent.buttonUniqueNumber = receivedButton.buttonUniqueNumber;
-                currentReceptionEvent.startTime = millis();
-            }
-            else if (currentReceptionEvent.buttonUniqueNumber != receivedButton.buttonUniqueNumber)
-            {
-                // Different button received, reset current event
-                resetReceptionEvent();
-                currentReceptionEvent.buttonUniqueNumber = receivedButton.buttonUniqueNumber;
-                currentReceptionEvent.startTime = millis();
-            }
-
-            lastReceptionState = true;
-        }
-    }
+    if (connectedButtons.find(frame.button) != connectedButtons.end())
+        fireEvent(pressTracker.receive(frame.button.buttonUniqueNumber, frame.receivedAt));
     else
-    {
-
-        // Signal stopped, increase amount of clicks if within time window
-        if (currentReceptionEvent.buttonUniqueNumber != 0)
-        {
-            if (lastReceptionState)
-            {
-                currentReceptionEvent.endTime = millis();
-                lastReceptionState = false;
-            }
-            else
-            {
-                completionCounter++;
-            }
-
-            if (completionCounter >= 5)
-            {
-                // calculate duration of the press
-                long pressDuration = currentReceptionEvent.endTime - currentReceptionEvent.startTime;
-                Logger::log("RFManager:// Button event ended. Duration: " + String((long)pressDuration) + " ms");
-
-                uint64_t systemDigitalEventId = currentReceptionEvent.buttonUniqueNumber;
-                if (pressDuration < TIME_FOR_LONG_PRESS_MS)
-                {
-                    // Short press, wait for possible next press
-                    systemDigitalEventId += 1;
-                }
-                else
-                {
-                    // Long press, evaluate immediately
-                    systemDigitalEventId += 2;
-                }
-
-                resetReceptionEvent();
-                completionCounter = 0;
-                lastEventCompletionTime = millis();
-                std::any_cast<std::function<void(uint64_t, const String &)>>(
-                    DataContainer::getSignalValue(CBK_FIRE_DIGITAL_EVENT_WITH_SOURCE))(systemDigitalEventId, "RFManager");
-            }
-        }
-    }
+        fireEvent(pressTracker.advance(frame.receivedAt));
 }
 
 void RFManager::cyclic()
 {
 #ifdef HAS_RF_RECEIVER
-    switch (internalState)
+    const uint32_t dropped = droppedFrames.exchange(0);
+    if (dropped != 0)
     {
-    case e_RF_BUTTON_LEARNING:
-        handleLearningState();
-        break;
-    case e_RF_IDLE:
-        handleIdleState();
-        break;
+        Logger::log("RFManager:// Receiver queue overflow, dropped frames: " + String(dropped));
+        pressTracker.reset();
+        if (receptionQueue != nullptr) xQueueReset(receptionQueue);
     }
+    RFReceptionFrame frame{};
+    if (receptionQueue == nullptr)
+    {
+        frame.button = receiveButtonSignal();
+        frame.receivedAt = millis();
+        if (frame.button.buttonUniqueNumber != 0)
+        {
+            if (internalState == e_RF_BUTTON_LEARNING) handleLearningState(frame);
+            else handleIdleState(frame);
+        }
+    }
+    else
+    {
+        while (xQueueReceive(receptionQueue, &frame, 0) == pdTRUE)
+        {
+            if (internalState == e_RF_BUTTON_LEARNING)
+            {
+                if (static_cast<uint32_t>(frame.receivedAt - learningStateStartTime) <= TIMEOUT_RF_BUTTON_LEARNING_MS)
+                    handleLearningState(frame);
+            }
+            else handleIdleState(frame);
+        }
+    }
+    if (internalState == e_RF_BUTTON_LEARNING &&
+        static_cast<uint32_t>(millis() - learningStateStartTime) > TIMEOUT_RF_BUTTON_LEARNING_MS)
+    {
+        internalState = e_RF_IDLE;
+        pressTracker.suppressUntil(millis());
+        Logger::log("RFManager:// Button learning expired.");
+    }
+    if (internalState == e_RF_IDLE) fireEvent(pressTracker.advance(millis()));
 #endif
 }
 
 void RFManager::deinit()
+{
+#ifdef HAS_RF_RECEIVER
+    if (receptionTask != nullptr)
+    {
+        vTaskDelete(receptionTask);
+        receptionTask = nullptr;
+    }
+    if (receiverEnabled)
+    {
+        mySwitch.disableReceive();
+        receiverEnabled = false;
+    }
+    if (receptionQueue != nullptr)
+    {
+        vQueueDelete(receptionQueue);
+        receptionQueue = nullptr;
+    }
+    pressTracker.reset();
+    flushNvmData();
+#endif
+}
+
+void RFManager::flushNvmData()
 {
 #ifdef HAS_RF_RECEIVER
     uint16_t sizeOfNvm = (e_BLOCK_RFMANAGER_2 - e_BLOCK_RFMANAGER_1 + 1) * PERSISTENT_DATABLOCK_SIZE;
@@ -316,11 +292,14 @@ void RFManager::startLearning()
     std::any_cast<UINotificationsControlAPI>(DataContainer::getSignalValue(SIG_UI_NOTIFICATIONS_CONTROL)).createNotification(notif);
     internalState = e_RF_BUTTON_LEARNING;
     learningStateStartTime = millis();
+    pressTracker.reset();
+    if (receptionQueue != nullptr) xQueueReset(receptionQueue);
 }
 
 RFButtonInfo RFManager::receiveButtonSignal()
 {
     RFButtonInfo receivedButton;
+    noInterrupts();
     if (mySwitch.available())
     {
         receivedButton.buttonUniqueNumber = mySwitch.getReceivedValue();
@@ -329,15 +308,20 @@ RFButtonInfo RFManager::receiveButtonSignal()
 
         mySwitch.resetAvailable();
     }
+    interrupts();
 
     return receivedButton;
 }
 
-void RFManager::resetReceptionEvent()
+void RFManager::receiverTask(void*)
 {
-    currentReceptionEvent.buttonUniqueNumber = 0;
-    currentReceptionEvent.startTime = 0;
-    currentReceptionEvent.endTime = 0;
+    for (;;)
+    {
+        RFReceptionFrame frame{receiveButtonSignal(), static_cast<uint32_t>(millis())};
+        if (frame.button.buttonUniqueNumber != 0 && xQueueSend(receptionQueue, &frame, 0) != pdTRUE)
+            ++droppedFrames;
+        vTaskDelay(pdMS_TO_TICKS(1) > 0 ? pdMS_TO_TICKS(1) : 1);
+    }
 }
 
 void RFManager::resetConnectedButtons()

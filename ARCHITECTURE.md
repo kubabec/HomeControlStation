@@ -298,6 +298,8 @@ An undiscovered slave broadcasts `DISCOVER_ME_MESSAGE` immediately and every 500
 
 The master periodically broadcasts discovery even after entering keep-alive mode, so legacy slaves can join an already running network. A changed slave runtime hash triggers detailed-data refresh rather than continuous transmission of every state byte.
 
+The runtime hash is an order-sensitive 16-bit CRC over configuration and device descriptions, including all state bytes. A service response with a changed hash also schedules a full slave refresh, since the response contains only one device. The compact hash can still collide.
+
 The master removes a node and its remote devices after more than 80 seconds without valid node activity. Initial and detailed discovery data, keep-alive responses, and matching RC responses count as activity; outgoing requests do not. Node-list and device-list signals are both updated on removal.
 
 ### User command to a local or remote device
@@ -515,6 +517,8 @@ The master keeps bounded in-memory event and action queues. Mappings for one dev
 Legacy nodes retain event messages 100/102 and event-ID-only acknowledgment 101. Updated slaves probe the master with message 103 (four-byte session ID) and use the enhanced protocol only after an updated master replies with 104 containing the same session ID. Message 105 contains session ID (4 bytes), occurrence sequence (4), event ID (8), and optional source (up to 31); message 106 acknowledges the first eight bytes. Integer fields use the existing native little-endian ESP32 encoding. The master acknowledges only after admitting the occurrence, and keeps a bounded 128-occurrence deduplication history in RAM. Updated senders retry the same occurrence up to eight times at two-second intervals, then report failure. Legacy senders and masters retain their existing formats and retry behavior. Neither protocol guarantees delivery, execution, or exactly-once behavior across lost acknowledgments, history eviction, or reboot.
 
 OnOffDevice and WarmColdLedStrip restore their last nonzero brightness when switched back on during the current run. An uninitialized LED strip reports failure instead of reporting a successful switch.
+
+RFManager polls the interrupt-driven receiver in a dedicated task and queues timestamped frames for the main loop. The main loop handles learning and fires DigitalEvents; a 200 ms reception gap completes a press, 600 ms distinguishes long presses, and the existing 2 s cooldown remains in effect. Queue overflow is logged and the incomplete press is discarded.
 
 ### RTC events
 

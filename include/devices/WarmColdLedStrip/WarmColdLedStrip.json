@@ -126,7 +126,8 @@
     { "id": 83, "label": "Turn warm", "service": "DEVSERVICE_TURN_WARM", "parameters": {} },
     { "id": 84, "label": "Brightness 25%", "service": "DEVSERVICE_BRIGHTNESS_25", "parameters": {} },
     { "id": 85, "label": "Brightness 50%", "service": "DEVSERVICE_BRIGHTNESS_50", "parameters": {} },
-    { "id": 86, "label": "Brightness 75%", "service": "DEVSERVICE_BRIGHTNESS_75", "parameters": {} }
+    { "id": 86, "label": "Brightness 75%", "service": "DEVSERVICE_BRIGHTNESS_75", "parameters": {} },
+    { "id": 87, "label": "Toggle", "service": "DEVSERVICE_STATE_SWITCH", "toggleState": true }
   ],
   "enablingConditions": [
     { "id": 1, "label": "Enabled", "source": "isEnabled", "type": "boolean", "comparator": "equals", "value": true },

@@ -144,6 +144,22 @@ TEST_CASE("Digital event actions preserve device order and evaluate toggles at e
     EXPECT_EQ(devices[0].isEnabled, 0);
 }
 
+TEST_CASE("Warm cold strip digital event toggles in both directions")
+{
+    setup({{42, {1, 1, 87}}});
+    auto devices = std::any_cast<std::vector<DeviceDescription>>(DataContainer::getSignalValue(SIG_DEVICE_COLLECTION));
+    devices[0].deviceType = type_WARMCOLDLEDSTRIP;
+    DataContainer::setSignalValue(SIG_DEVICE_COLLECTION, devices);
+    DigitalEventReceiver::fireEvent(42);
+    DigitalEventReceiver::cyclic();
+    devices = std::any_cast<std::vector<DeviceDescription>>(DataContainer::getSignalValue(SIG_DEVICE_COLLECTION));
+    EXPECT_EQ(devices[0].isEnabled, 1);
+    DigitalEventReceiver::fireEvent(42);
+    DigitalEventReceiver::cyclic();
+    devices = std::any_cast<std::vector<DeviceDescription>>(DataContainer::getSignalValue(SIG_DEVICE_COLLECTION));
+    EXPECT_EQ(devices[0].isEnabled, 0);
+}
+
 TEST_CASE("Digital event failure is recorded and does not stop other devices")
 {
     setup({{42, {1, 1, 21}}, {42, {2, 2, 21}}});

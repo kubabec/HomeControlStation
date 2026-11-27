@@ -290,3 +290,61 @@ TEST_CASE("Legacy master keep-alive completes discovery only after detailed requ
         return msg.getId() == DISCOVER_ME_MESSAGE;
     }));
 }
+
+TEST_CASE("A service response with a new node hash refreshes all remote devices")
+{
+    initializeClient();
+    RemoteControlServer::init();
+    constexpr uint64_t mac = 876543;
+    NodeInitialData initial;
+    initial.macAddress = mac;
+    initial.nodeHash = 10;
+    initial.numberOfDevices = 2;
+    MessageUDP initialMessage(RESPONSE_NODE_INITIAL_DATA, slaveIp, 9001);
+    initialMessage.pushData(reinterpret_cast<uint8_t*>(&initial), sizeof(initial));
+    toServer(initialMessage);
+    take(REQUEST_NODE_DETAILED_DATA_FROM_SPECIFIC_SLAVE);
+
+    DeviceDescription light;
+    light.deviceType = type_ONOFFDEVICE;
+    light.macAddress = mac;
+    light.deviceId = 1;
+    light.roomId = 1;
+    light.isEnabled = 0;
+    light.deviceName = "light";
+    DeviceDescription presence = light;
+    presence.deviceId = 2;
+    presence.deviceType = type_HUMAN_PRESENCE_SENSOR;
+    presence.isEnabled = 2;
+    auto sendDescription = [](DeviceDescription& device) {
+        std::vector<uint8_t> bytes(device.getSize());
+        EXPECT_TRUE(device.toByteArray(bytes.data(), bytes.size()));
+        MessageUDP message(RESPONSE_NODE_DETAILED_DATA_FROM_SPECIFIC_SLAVE, slaveIp, 9001);
+        message.pushData(bytes.data(), bytes.size());
+        toServer(message);
+    };
+    sendDescription(light);
+    sendDescription(presence);
+    take(NODE_DISCOVERY_COMPLETE);
+    sent.clear();
+
+    light.isEnabled = 1;
+    RemoteControlServer::updateSlaveInformation(light, 11);
+    RemoteControlServer::cyclic();
+    take(REQUEST_NODE_DETAILED_DATA_FROM_SPECIFIC_SLAVE);
+    sendDescription(light);
+    light.isEnabled = 0;
+    RemoteControlServer::updateSlaveInformation(light, 12);
+    sendDescription(presence);
+    take(REQUEST_NODE_DETAILED_DATA_FROM_SPECIFIC_SLAVE);
+    presence.customBytes[0] = 1;
+    sendDescription(light);
+    sendDescription(presence);
+    const auto devices = std::any_cast<std::vector<DeviceDescription>>(
+        DataContainer::getSignalValue(SIG_RC_DEVICES_INTERNAL_TUNNEL));
+    const auto found = std::find_if(devices.begin(), devices.end(), [](const DeviceDescription& device) {
+        return device.macAddress == mac && device.deviceId == 2;
+    });
+    EXPECT_TRUE(found != devices.end());
+    EXPECT_EQ(found->customBytes[0], 1);
+}

@@ -19,6 +19,24 @@
 const String renderRoomsJS = "\
 <script>" + generatedDeviceWidgetsJs +
 "\
+let activeRoomRangePointer = null;\
+let deferredRoomData = null;\
+document.addEventListener('pointerdown', event => {\
+    if (event.target.closest && event.target.closest('#rooms input[type=\"range\"]')) activeRoomRangePointer = event.pointerId;\
+});\
+function finishRoomRangeInteraction(event) {\
+    if (event.pointerId !== activeRoomRangePointer) return;\
+    activeRoomRangePointer = null;\
+    setTimeout(() => {\
+        if (activeRoomRangePointer === null && deferredRoomData !== null) {\
+            const data = deferredRoomData;\
+            deferredRoomData = null;\
+            renderRooms(data);\
+        }\
+    }, 0);\
+}\
+document.addEventListener('pointerup', finishRoomRangeInteraction);\
+document.addEventListener('pointercancel', finishRoomRangeInteraction);\
 function generateCommonDevInterface(deviceContainer, deviceId, deviceName, status) {\
     const loadingOverlay = document.createElement('div');\
     loadingOverlay.className = 'loading-overlay';\
@@ -39,8 +57,11 @@ function generateCommonDevInterface(deviceContainer, deviceId, deviceName, statu
     deviceContainer.appendChild(statusLight);\
 }\
 function renderRooms(data) {\
+    if (activeRoomRangePointer !== null) { deferredRoomData = data; return; }\
+    deferredRoomData = null;\
     const roomsContainer = document.getElementById('rooms');\
-    roomsContainer.innerHTML = '';\
+    const scrollX = window.scrollX, scrollY = window.scrollY;\
+    const rooms = document.createDocumentFragment();\
 \
     for (const [roomId, devices] of Object.entries(data)) {\
         var anyOn = false;\
@@ -86,8 +107,10 @@ function renderRooms(data) {\
         if(anyOn){\
             roomtoggle.classList.add('on');\
         }\
-        roomsContainer.appendChild(roomContainer);\
+        rooms.appendChild(roomContainer);\
     }\
+    roomsContainer.replaceChildren(rooms);\
+    if (roomsContainer.hcsMasonryLayout) roomsContainer.hcsMasonryLayout();\
     for (var i = 0, l = listOfTempWidgets.length; i < l; ++i) {\
         createGauge(listOfTempWidgets[i].toString());\
         setTemperature(listOfTempWidgets[i].toString(), listOfTempValues[i]);\
@@ -98,6 +121,7 @@ function renderRooms(data) {\
     listOfHumidWidgets = [];\
     listOfHumidValues = [];\
     listOfTempValues = [];\
+    window.scrollTo(scrollX, scrollY);\
 }\
 </script>";
 

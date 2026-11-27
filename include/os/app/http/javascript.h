@@ -89,6 +89,7 @@ let isNotificationPollingActive = 1;\
                 child.style.gridRowEnd = isGrid ? 'span ' + Math.ceil(child.getBoundingClientRect().height + gap) : '';\
             });\
         };\
+        container.hcsMasonryLayout = layout;\
         var resizeObserver = new ResizeObserver(layout);\
         var watch = function() {\
             Array.prototype.forEach.call(container.children, function(child) { resizeObserver.observe(child); });\
