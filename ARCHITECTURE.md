@@ -227,9 +227,57 @@ Generated GPIO ownership is global to all enabled local slots. Required pins mus
 
 The same generated validation runs while restoring NVM, before device construction. A malformed or conflicting persisted slot is skipped, so it cannot initialize GPIO hardware; valid later slots can still load because GPIO claims are transactional per slot. Type IDs and byte layouts are permanent deployed contracts: changing their meaning requires an explicit migration rather than silently reusing existing NVM bytes.
 
+### Scheduled restarts
+
+Each node runs `SafeResetManager` in the OS's 100 ms task. The first eligibility
+check is due after 30 hours of uptime. The manager uses the ESP32's monotonic
+timer, so the node can restart at any time of day, including before its clock is
+synchronized.
+
+The manager reads the local device IDs from `SIG_LOCAL_COLLECTION` and calls
+`DEVSERVICE_ESP_RESET_ALLOWED` through `SIG_LOCAL_DEVICE_SERVICES.serviceCall_set3`.
+`DeviceManager` dispatches the query to the live instance on that node. Each
+supporting device writes a single byte to the output buffer. `SERV_SUCCESS` with
+`1` permits the restart, `SERV_SUCCESS` with `0` vetoes it, and
+`SERV_NOT_SUPPORTED` lets the manager continue to the next device.
+
+`OnOffDevice`, `LedWS1228bDeviceType`, `SegmentedLedStripWS2812`, and
+`WarmColdLedStrip` veto while on or completing a power transition. Any active
+segment can veto on a segmented strip. The warm/cold strip applies temperature
+changes immediately and tracks the brightness transition during a power fade.
+
+The manager stops at the first veto, unexpected service result, or unavailable
+local service data. It waits 20 minutes and then starts a new pass over the
+local collection. If all devices permit the restart, the OS starts a 500 ms
+countdown and checks the devices again before committing to the restart. A veto
+during that final check starts the same 20-minute wait. Explicit restart
+requests, including configuration and firmware updates, use the regular OS
+reset path.
+
+### Restart reasons
+
+`CBK_RESET_DEVICE` carries a delay in milliseconds and a `RestartReason`.
+The OS saves the pending reason when it begins the restart. The first formerly
+reserved byte of the 244-byte `ConfigData` holds the reason, so existing
+configuration and device block offsets stay the same. Read the recorded value
+through the DataContainer callback `CBK_GET_LAST_RESET_REASON`. A boot without a recorded
+intentional software restart reports `Unknown` (0).
+
+Arduino OTA and web firmware updates use the same OS reset path. A factory
+reset saves a fresh, unconfigured image with the factory-reset reason and
+clears the device and extended-memory data in the same commit.
+
 ## 4. One public device catalog
 
 `DataContainer` is the in-process message bus. Components publish typed values and callback APIs under shared signal IDs rather than including each other's concrete implementations.
+
+| Callback | Provider | Use |
+|---|---|---|
+| `CBK_GET_CURRENT_TIME` | `TimeMaster` | Supplies an `RtcTime` for digital-event timestamps. Events can still be queued before the callback is available. |
+| `CBK_GET_KNOWN_DISPLAYS` | `DisplayServer` | Supplies a snapshot of discovered `DisplayInfo` records to the Display terminals page. |
+| `CBK_STAGE_DIGITAL_EVENT_CONFIG` | `DigitalEventReceiver` | Copies mappings and enabling conditions to the NVM RAM mirror. HTTP commits the mirror after staging. |
+| `CBK_GET_CREDENTIALS_ROLLOUT_STATUS_JSON` | `ConfigProvider` | Returns credentials rollout status to HTTP. The provider delegates to `CredentialsRollout`. |
+| `CBK_GET_FIRMWARE_VERSIONS_JSON` | `SoftwareUpdater` | Returns the firmware release list to the web update panel. |
 
 ```mermaid
 flowchart LR
@@ -585,6 +633,7 @@ The UDP protocol transports numeric type IDs and `DeviceDescription` bytes, not 
 | Generic device abstraction and services | `include/devices/device.hpp` |
 | Compile-time optional hardware | `include/SystemDefinition.hpp` |
 | NVM restoration, factory use and scheduling | `src/os/app/devicemanager.cpp` |
+| Scheduled restart eligibility and final check | `src/os/app/SafeResetManager.cpp` and `src/os/HomeStation_os.cpp` |
 | In-process signals and APIs | `include/os/datacontainer/signals.hpp` |
 | Public local/remote device routing | `src/os/app/deviceProvider.cpp` |
 | Digital-event action registry | `include/generated/GeneratedDigitalEventActions.hpp` |
@@ -609,6 +658,8 @@ The UDP protocol transports numeric type IDs and `DeviceDescription` bytes, not 
 | Device, provider, and RC task | Every 10 ms |
 | HTTP server task | Every 100 ms when enabled |
 | Local description publication | Every 1 second |
+| Scheduled restart eligibility | After 30 hours of node uptime |
+| Scheduled restart retry and countdown | Retry after 20 minutes if blocked. Recheck after a 500 ms countdown before restarting. |
 | Browser full device refresh | Every 1 second |
 | Master discovery retry during normal operation | Every 30 seconds |
 | Master keep-alive scheduling | Requests are considered every 2.3 seconds; each node is rate-limited by its own request timestamp |

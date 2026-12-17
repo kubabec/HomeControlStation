@@ -37,7 +37,7 @@ void PersistentMemoryAccess::init(uint16_t eepromSize, uint16_t extendedMemorySi
 }
 
 
-bool PersistentMemoryAccess::saveData(uint8_t* data, uint16_t size)
+bool PersistentMemoryAccess::saveData(uint8_t* data, uint16_t size, bool clearExtendedMemory)
 {
     if(eepromInitializedSuccessfully && data != nullptr)
     {
@@ -69,6 +69,14 @@ bool PersistentMemoryAccess::saveData(uint8_t* data, uint16_t size)
 
         // Store the complete checksum in the sizeof(int) bytes reserved by init().
         EEPROM.put(currentAddress, checkSum);
+
+        if (clearExtendedMemory)
+        {
+            for (uint16_t offset = 0; offset < extendedDataEepromSize; ++offset)
+            {
+                EEPROM.write(standardDataEepromSize + offset, 0);
+            }
+        }
 
         if(EEPROM.commit())
         {
@@ -177,20 +185,6 @@ bool PersistentMemoryAccess::readData(uint8_t* buffer, uint16_t size)
         return false;
     }
 }
-
-void PersistentMemoryAccess::massErase(uint16_t eepromSize)
-{
-    uint16_t eepromSize2 = standardDataEepromSize + extendedDataEepromSize;
-    Logger::log("NVM :: ERASING " + String((int)eepromSize2) + " BYTES FROM FLASH MEMORY ... ");
-    for(uint16_t i = 0; i < eepromSize2; i ++){
-        EEPROM.write(i, 0);
-    }
-
-    EEPROM.commit();
-
-    EEPROM.end();
-}
-
 
 void PersistentMemoryAccess::readExtendedMemoryWithOffset(uint16_t offsetToStandardData, uint8_t* buffer, uint16_t size){
     for(uint16_t i = 0; i < size; i++){

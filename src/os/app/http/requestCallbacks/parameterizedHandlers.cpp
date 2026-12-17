@@ -24,7 +24,8 @@ void HomeLightHttpServer::parameterizedHandler_newConfigApply(String &request, W
   if (std::any_cast<DeviceConfigManipulationAPI>(DataContainer::getSignalValue(SIG_SET_CONFIG_VIA_JSON_STRING)).setDeviceCfgViaJson(request))
   {
 
-    std::any_cast<std::function<void(uint16_t)>>(DataContainer::getSignalValue(CBK_RESET_DEVICE))(2000);
+    std::any_cast<ResetDeviceCallback>(DataContainer::getSignalValue(CBK_RESET_DEVICE))(
+        2000, RestartReason::NodeConfigUpdate);
   }
 }
 
@@ -100,19 +101,19 @@ void HomeLightHttpServer::parameterizedHandler_newDigEvntTab(String &request, Wi
   {
     escapeSpecialCharsInJson(request);
     request.replace("/newDigEvntTab&", "");
-    std::any localAny = DataContainer::getSignalValue(CBK_UPDATE_DIG_EVNT_TABLE);
-    if (auto p = std::any_cast<std::function<void(String &)>>(&localAny))
+    const auto updateCallback = DataContainer::getSignalValue(CBK_UPDATE_DIG_EVNT_TABLE);
+    const auto stageCallback = DataContainer::getSignalValue(CBK_STAGE_DIGITAL_EVENT_CONFIG);
+    const auto *updateMapping = std::any_cast<std::function<void(String &)>>(&updateCallback);
+    const auto *stageConfig = std::any_cast<std::function<void()>>(&stageCallback);
+    if (updateMapping && *updateMapping && stageConfig && *stageConfig)
     {
-      (*p)(request);
-      DigitalEventReceiver::deinit();
+      (*updateMapping)(request);
+      (*stageConfig)();
       if (!ConfigProvider::flushNvmData())
       {
         Logger::log("Digital event mapping NVM commit failed");
       }
       client.println("<meta http-equiv='refresh' content='0; url=/digBtn'>");
-    }
-    else
-    {
     }
   }
 }
@@ -125,8 +126,15 @@ void HomeLightHttpServer::parameterizedHandler_enablingConditions(String &reques
   {
     escapeSpecialCharsInJson(request);
     request.replace("/saveEnablingConditions&", "");
+    const auto stageCallback = DataContainer::getSignalValue(CBK_STAGE_DIGITAL_EVENT_CONFIG);
+    const auto *stageConfig = std::any_cast<std::function<void()>>(&stageCallback);
+    if (!stageConfig || !*stageConfig)
+    {
+      Logger::log("Digital event configuration callback unavailable");
+      return;
+    }
     DigitalEventReceiver::updateEnablingConditionsViaJson(request);
-    DigitalEventReceiver::deinit();
+    (*stageConfig)();
     if (!ConfigProvider::flushNvmData())
     {
       Logger::log("Enabling conditions NVM commit failed");

@@ -332,6 +332,7 @@ A device may implement these shared `DeviceServicesType` values from [include/de
 - `DEVSERVICE_SEGMENT_STATE_SWITCH`
 - `DEVSERVICE_LIVE_ANIMATION`
 - `DEVSERVICE_SET_ADVANCED_CONTROLS`
+- `DEVSERVICE_ESP_RESET_ALLOWED`
 
 Do not invent a service name only in JSON. Add a new shared enum and all required platform/transport/UI handling first if none of these semantics fits.
 
@@ -372,6 +373,15 @@ The JSON `parameters` array documents how named values map to the C++ payload. F
 - `disabled`: intentionally unavailable.
 
 Only advertise `implemented` services to a generated control. The generator does not prove that the corresponding C++ `switch` branch exists.
+
+A device can veto its node's [scheduled restart](ARCHITECTURE.md#scheduled-restarts)
+by handling `DEVSERVICE_ESP_RESET_ALLOWED` in its `ServiceParameters_set3`
+overload. Evaluate live state, including any transition that continues after
+the device's ON flag clears. Call `writeResetAllowed(param, allowed)` to
+validate the one-byte `e_OUT_from_DEVICE` buffer and return `SERV_SUCCESS`
+with `1` for permission or `0` for a veto. The check is read-only and can be
+implemented in C++ without a JSON control. A device can return
+`SERV_NOT_SUPPORTED` when it has no restart conditions.
 
 ### 4.3 Event-triggered actions
 

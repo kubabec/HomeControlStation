@@ -306,6 +306,10 @@ ServiceRequestErrorCode OnOffDevice::service(DeviceServicesType serviceType, Ser
 {
     switch (serviceType)
     {
+    case DEVSERVICE_ESP_RESET_ALLOWED:
+        return writeResetAllowed(param, !isOn &&
+            (!brightnessLevelSupport || brightnessLevel == brightnessLevelTarget));
+
     case DEVSERVICE_CHECK_ENABLING_CONDITION:
         return GeneratedEnablingConditions::evaluateService(getDeviceDescription(), param);
 

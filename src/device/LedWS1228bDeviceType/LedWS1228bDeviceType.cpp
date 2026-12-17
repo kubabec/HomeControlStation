@@ -585,6 +585,9 @@ ServiceRequestErrorCode LedWS1228bDeviceType::service(DeviceServicesType service
 
     switch (serviceType)
     {
+    case DEVSERVICE_ESP_RESET_ALLOWED:
+        return writeResetAllowed(param, !isOn && !isSwitchAnimationInProgress());
+
     case DEVSERVICE_GET_ADVANCED_CONTROLS:
     case DEVSERVICE_GET_DETAILED_COLORS:
         Logger::log("<" + deviceName + "> Service: DEVSERVICE_GET_ADVANCED_CONTROLS/DETAILED_COLORS, size: " + String((int)param.size));

@@ -22,7 +22,7 @@ struct DigitalEventOccurrence
 {
 	uint64_t eventId = 0;
 	String source = "Legacy";
-	/** Occurrence time (TimeMaster RTC) formatted as YYYY.MM.DD HH:MM:SS; empty when never occurred. */
+	/** Local occurrence time as YYYY.MM.DD HH:MM:SS. Empty before the first event or when the clock is unavailable. */
 	String time = "";
 };
 

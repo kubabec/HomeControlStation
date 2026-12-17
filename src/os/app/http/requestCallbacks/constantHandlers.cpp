@@ -4,7 +4,7 @@
 #include "os/app/DigitalEvent/DigitalEventReceiver.hpp"
 #include "os/app/timeMaster.hpp"
 #include "os/Logger.hpp"
-#include "os/app/display/DisplayServer.hpp"
+#include "os/app/display/DisplayDatatypes.hpp"
 #include <Esp.h>
 #include "os/drivers/softwareupdater.hpp"
 
@@ -192,7 +192,10 @@ void HomeLightHttpServer::constantHandler_softwareUpdatePage(WiFiClient &client)
 
 void HomeLightHttpServer::constantHandler_softwareUpdateVersions(WiFiClient &client)
 {
-  client.println(SoftwareUpdater::getVersionsJson());
+  const auto callback = DataContainer::getSignalValue(CBK_GET_FIRMWARE_VERSIONS_JSON);
+  const auto *getVersions = std::any_cast<std::function<String()>>(&callback);
+  client.println(getVersions && *getVersions ? (*getVersions)() :
+                 String("{\"ok\":false,\"error\":\"Firmware versions are unavailable.\"}"));
 }
 
 void HomeLightHttpServer::constantHandler_softwareUpdateStatus(WiFiClient &client)
@@ -208,7 +211,7 @@ void HomeLightHttpServer::constantHandler_softwareUpdateRestart(WiFiClient &clie
 void HomeLightHttpServer::constantHandler_resetDevice(WiFiClient &client)
 {
   /* Reset device callback */
-  std::any_cast<std::function<void(uint16_t)>>(DataContainer::getSignalValue(CBK_RESET_DEVICE))(100);
+  std::any_cast<ResetDeviceCallback>(DataContainer::getSignalValue(CBK_RESET_DEVICE))(100, RestartReason::OnDemand);
   client.println("<meta http-equiv='refresh' content='0; url=http://" + ipAddressString + "'>");
 }
 
@@ -298,28 +301,8 @@ void HomeLightHttpServer::constantHandler_roomAssignment(WiFiClient &client)
 
 void HomeLightHttpServer::constantHandler_massErase(WiFiClient &client)
 {
-  /* Erase flash callback */
-  std::any localAnyMassErase = DataContainer::getSignalValue(CBK_MASS_ERASE);
-  if (auto p = std::any_cast<std::function<void(void)>>(&localAnyMassErase))
-  {
-    Logger::log("Erasing flash!");
-    /* erase flash */
-    (*p)();
-    /* redirect */
-    client.println("<meta http-equiv='refresh' content='0; url=http://" + ipAddressString + "'>");
-    /* restart */
-    std::any localAny = DataContainer::getSignalValue(CBK_RESET_DEVICE);
-    if (auto p2 = std::any_cast<std::function<void(uint16_t)>>(&localAny))
-    {
-      (*p2)(1000);
-    }
-    else
-    {
-    }
-  }
-  else
-  {
-  }
+  std::any_cast<ResetDeviceCallback>(DataContainer::getSignalValue(CBK_RESET_DEVICE))(1000, RestartReason::FactoryReset);
+  client.println("<meta http-equiv='refresh' content='0; url=http://" + ipAddressString + "'>");
 }
 
 void HomeLightHttpServer::constantHandler_asyncTest(WiFiClient &client)
@@ -332,13 +315,14 @@ void HomeLightHttpServer::constantHandler_displayDevices(WiFiClient &client)
   client.println("<div class=\"wrapper\"><div class=\"header\">Display terminals</div>");
   client.println("<div class=\"settings-panel\"><p class=\"settings-note\">Displays discovered on the local network.</p>");
   client.println("<table class=\"table-graphite table-simple\"><thead><tr><th>Display</th><th>IP address</th><th>Resolution</th></tr></thead><tbody>");
-  const auto& displays = DisplayServer::getKnownDisplays();
+  const auto callback = DataContainer::getSignalValue(CBK_GET_KNOWN_DISPLAYS);
+  const auto *getDisplays = std::any_cast<std::function<std::vector<DisplayInfo>()>>(&callback);
+  const auto displays = getDisplays && *getDisplays ? (*getDisplays)() : std::vector<DisplayInfo>{};
   if (displays.empty()) {
     client.println("<tr><td colspan=\"3\">No display terminals discovered yet.</td></tr>");
   } else {
     uint8_t index = 0;
-    for (const auto& display : displays) {
-      const auto& info = display.getInfo();
+    for (const auto& info : displays) {
       client.println("<tr><td>Display " + String(index++) + "</td><td>" + info.ip.toString() +
                      "</td><td>" + String(info.resWidth) + " x " + String(info.resHeight) + "</td></tr>");
     }

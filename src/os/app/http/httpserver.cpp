@@ -17,7 +17,6 @@
 #include "os/app/config/ExtendedMemoryManager.hpp"
 #include "build_info.h"
 #include "os/Logger.hpp"
-#include "os/app/display/DisplayServer.hpp"
 #include "os/drivers/softwareupdater.hpp"
 #include "os/app/config/credentialsrollout.hpp"
 
@@ -581,7 +580,9 @@ bool HomeLightHttpServer::processCredentialsApiRequest(WiFiClient& client)
 
   if (linkRequest == "credentialsStatus")
   {
-    client.println(CredentialsRollout::statusJson());
+    const auto callback = DataContainer::getSignalValue(CBK_GET_CREDENTIALS_ROLLOUT_STATUS_JSON);
+    const auto *getStatus = std::any_cast<std::function<String()>>(&callback);
+    client.println(getStatus && *getStatus ? (*getStatus)() : String("{\"state\":\"idle\",\"nodes\":[]}"));
   }
   else if (linkRequest == "credentialsAbort")
   {
@@ -596,7 +597,8 @@ bool HomeLightHttpServer::processCredentialsApiRequest(WiFiClient& client)
     client.println(applied ? "{\"ok\":true}" : "{\"ok\":false,\"error\":\"Nothing to apply.\"}");
     client.flush();
     if (applied)
-      std::any_cast<std::function<void(uint16_t)>>(DataContainer::getSignalValue(CBK_RESET_DEVICE))(2000);
+      std::any_cast<ResetDeviceCallback>(DataContainer::getSignalValue(CBK_RESET_DEVICE))(
+          2000, RestartReason::CredentialsUpdate);
   }
   else
   {
@@ -623,7 +625,8 @@ bool HomeLightHttpServer::processCredentialsApiRequest(WiFiClient& client)
       {
         client.println("{\"ok\":true,\"mode\":\"local\"}");
         client.flush();
-        std::any_cast<std::function<void(uint16_t)>>(DataContainer::getSignalValue(CBK_RESET_DEVICE))(2000);
+        std::any_cast<ResetDeviceCallback>(DataContainer::getSignalValue(CBK_RESET_DEVICE))(
+            2000, RestartReason::CredentialsUpdate);
       }
       else
       {
@@ -1022,6 +1025,25 @@ void HomeLightHttpServer::generateConfigSlotUi(uint8_t slotNumber, DeviceConfigS
 
 /* ========= CONFIG ==============*/
 
+static const char* restartReasonLabel(RestartReason reason)
+{
+  switch (reason)
+  {
+    case RestartReason::OnDemand: return "Reset on demand";
+    case RestartReason::GpioConfigUpdate: return "GPIO configuration update";
+    case RestartReason::NodeConfigUpdate: return "Node configuration update";
+    case RestartReason::ConfigImport: return "Configuration import";
+    case RestartReason::CredentialsUpdate: return "Credentials update";
+    case RestartReason::WifiCredentialsRollback: return "Wi-Fi credentials rollback";
+    case RestartReason::ExtendedMemorySetup: return "Extended memory setup";
+    case RestartReason::FirmwareUpdate: return "Firmware update";
+    case RestartReason::FactoryReset: return "Factory reset";
+    case RestartReason::ScheduledMaintenance: return "Scheduled maintenance";
+    case RestartReason::Unknown: return "Unknown reason";
+  }
+  return "Unknown reason";
+}
+
 void HomeLightHttpServer::printConfigPage(WiFiClient& client)
 {
   NodeConfiguration currentConfig = 
@@ -1273,6 +1295,13 @@ void HomeLightHttpServer::printConfigPage(WiFiClient& client)
   client.println(time.toString());
   client.println("\" type=\"text\" disabled></label>");
 
+  const auto resetReasonCallback = DataContainer::getSignalValue(CBK_GET_LAST_RESET_REASON);
+  const auto *getResetReason = std::any_cast<std::function<RestartReason()>>(&resetReasonCallback);
+  const auto reason = getResetReason && *getResetReason ? (*getResetReason)() : RestartReason::Unknown;
+  client.print("<label>Last reset reason:<input value=\"");
+  client.print(restartReasonLabel(reason));
+  client.println("\" type=\"text\" disabled></label>");
+
   client.println("<label>Build info:<input value=\"");
   client.println("Time: [" BUILD_TIMESTAMP "], Git: [" BUILD_GITHASH "], Version: [" BUILD_VERSION "], Author: [" DEVELOPER "]");
   client.println("\" type=\"text\" disabled></label>");
@@ -1347,7 +1376,7 @@ void HomeLightHttpServer::printConfigPage(WiFiClient& client)
   client.println("<div class=\"maintenance-button restart-button\" onclick=\"showMessage('You really want to reboot this device?', resetDevice)\">Restart</div>");
   
     /* Clear all settings */
-  client.println("<div class=\"maintenance-button danger\" onclick=\"showMessage('Do you really wanna clear all node settings? WiFi configuration will also be cleared. Device will not restart automatically, you must reset device on your own when this option is selected!', massErase)\">Restore default</div>");
+  client.println("<div class=\"maintenance-button danger\" onclick=\"showMessage('Clear all node settings, including Wi-Fi credentials, and restart?', massErase)\">Restore default</div>");
   client.println("<div class=\"maintenance-button update-button\" onclick=\"softwareUpdate()\">Software Update</div>");
     client.println("</div>");
   }

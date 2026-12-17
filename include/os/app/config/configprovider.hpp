@@ -6,6 +6,7 @@
 #ifndef CONFIG_PROVIDER_H
 #define CONFIG_PROVIDER_H
 #include <Arduino.h>
+#include <cstddef>
 #include <os/datacontainer/DataContainer.hpp>
 #include "os/Logger.hpp"
 
@@ -30,7 +31,8 @@ typedef struct
     char legacyPassword[PASSWORD_LENGTH] = {'\0'};
     uint8_t dayTimeRanges[8] = {255, 255, 255, 255, 255, 255, 255, 255};
     uint8_t timeZoneOffset = 130; // zone + DayTime::TIME_ZONE_NVM_BIAS, default +2
-    uint8_t reserved[79]; // Future usecase reservation
+    RestartReason lastResetReason = RestartReason::Unknown;
+    uint8_t reserved[78] = {};
     uint8_t configurationState = 0;
 
     uint16_t getSize()
@@ -47,6 +49,7 @@ typedef struct
             PASSWORD_LENGTH + // legacyPassword
             sizeof(dayTimeRanges) + // dayTimeRanges
             sizeof(timeZoneOffset) + // timeZoneOffset
+            sizeof(lastResetReason) + // last reset reason
             sizeof(reserved) + // reserved
             sizeof(configurationState); // configuration state
     }
@@ -142,6 +145,8 @@ typedef struct
 }ConfigData;
 
 static_assert(sizeof(ConfigData) == 244, "ConfigData NVM layout must remain backwards compatible");
+static_assert(offsetof(ConfigData, lastResetReason) == 164 && offsetof(ConfigData, configurationState) == 243,
+              "Reset reason must use the first reserved byte of the existing NVM layout");
 /**
  * @class ConfigProvider
  * @brief Manages the persisted configuration mirror and exposes it to the rest of the OS.
@@ -159,12 +164,13 @@ class ConfigProvider
 
     static bool isConfigurationInitialized();
     static void updateNodeConfigurationSignal();
-    static bool saveRamMirrorToNvm();
+    static bool saveRamMirrorToNvm(bool clearExtendedMemory = false);
     static bool readRamMirrorFromNvm();
     static bool setDayTimeConfig(const DayTimeRanges& ranges, int8_t timeZone);
+    static RestartReason getLastResetReason();
 public:
     static void init();
-    static void deinit();
+    static void deinit(RestartReason reason);
     static void cyclic();
     static bool flushNvmData();
 
@@ -181,7 +187,6 @@ public:
     static bool getDatablock(PersistentDatablockID blockID, uint8_t* buffer);
 
     static void eraseDatablockMemory();
-    static void massErase();
         
     static void restoreOldWiFiCredentialsAndReboot();
 };

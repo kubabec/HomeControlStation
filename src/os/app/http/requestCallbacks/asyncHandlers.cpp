@@ -85,7 +85,8 @@ void HomeLightHttpServer::parameterizedHandler_loadDeviceConfiguration(String &r
   /* successfully loaded */
   if (notification.type == UserInterfaceNotification::INFO)
   {
-    std::any_cast<std::function<void(uint16_t)>>(DataContainer::getSignalValue(CBK_RESET_DEVICE))(1000);
+    std::any_cast<ResetDeviceCallback>(DataContainer::getSignalValue(CBK_RESET_DEVICE))(
+        1000, RestartReason::ConfigImport);
   }
 }
 

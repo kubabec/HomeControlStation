@@ -77,6 +77,11 @@ All registered instances participate in initialization and cyclic processing. A 
 
 The `includedInDeviceCollection` metadata flag determines whether an instance is published to the room dashboard and exposed through the regular device service API. This allows infrastructure devices, such as hardware buttons, to run without appearing as controllable room devices.
 
+`SafeResetManager` checks each node's local device collection after 30 hours
+of uptime using `DEVSERVICE_ESP_RESET_ALLOWED`. A veto postpones the next
+check for 20 minutes. The OS rechecks the devices at the end of its 500 ms
+countdown before restarting. Eligibility uses uptime and live device state.
+
 ## HTTP generation pipeline
 
 The HTTP interface has three generated device-dependent layers:

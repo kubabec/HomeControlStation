@@ -85,6 +85,8 @@ class DigitalEventReceiver
     };
     static std::vector<V2Transmission> receivedV2Transmissions;
 
+    static void stageConfigurationForSave();
+
 public:
     /**
      * Initializes the digital-event receiver and registers its input handling.

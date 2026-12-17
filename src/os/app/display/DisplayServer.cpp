@@ -30,6 +30,7 @@ void DisplayServer::init()
     deferredActions = {};
     pendingAction = {};
     roomStates.clear();
+    DataContainer::setSignalValue(CBK_GET_KNOWN_DISPLAYS, std::function<std::vector<DisplayInfo>()>{getKnownDisplayInfo});
     DataContainer::subscribe(SIG_DEVICE_COLLECTION, [](std::any) {
         auto devices = std::any_cast<std::vector<DeviceDescription>>(DataContainer::getSignalValue(SIG_DEVICE_COLLECTION));
         for (const auto& device : devices) DisplayServer::broadcastDeviceState(device.deviceId);
@@ -128,9 +129,15 @@ void DisplayServer::handleNewDisplay(MessageUDP &msg){
     }
 }
 
-const std::vector<Display>& DisplayServer::getKnownDisplays()
+std::vector<DisplayInfo> DisplayServer::getKnownDisplayInfo()
 {
-    return knownDisplays;
+    std::vector<DisplayInfo> displays;
+    displays.reserve(knownDisplays.size());
+    for (const auto &display : knownDisplays)
+    {
+        displays.push_back(display.getInfo());
+    }
+    return displays;
 }
 
 void DisplayServer::sendDeviceList(const Display& display)

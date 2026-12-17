@@ -3,7 +3,6 @@
 #include "generated/GeneratedDigitalEventActions.hpp"
 #include "generated/GeneratedEnablingConditions.hpp"
 #include "os/Logger.hpp"
-#include <os/app/timeMaster.hpp>
 #include <algorithm>
 
 /**
@@ -190,6 +189,7 @@ void DigitalEventReceiver::init()
 
     DataContainer::setSignalValue(SIG_DIGITAL_EVNT_MAPPING, digitalEventsMapping);
     DataContainer::setSignalValue(CBK_UPDATE_DIG_EVNT_TABLE, std::function<void(String &)>(updateDigitalEventMappingViaJson));
+    DataContainer::setSignalValue(CBK_STAGE_DIGITAL_EVENT_CONFIG, std::function<void()>{stageConfigurationForSave});
 
     DataContainer::setSignalValue(
         CBK_FIRE_DIGITAL_EVENT,
@@ -338,8 +338,10 @@ bool DigitalEventReceiver::enqueueEvent(uint64_t eventId, const String &source)
     }
     String normalizedSource = source.length() ? source.substring(0, DIGITAL_EVENT_SOURCE_MAX_LENGTH) : "Unknown";
     Logger::log("DigitalEventReceiver:// Event with ID: " + String((unsigned long long)eventId) + " fired by " + normalizedSource);
-    // Push event to the queue
-    DigitalEventOccurrence occurrence{eventId, normalizedSource, TimeMaster::getRtcTime().toString()};
+    const auto clockCallback = DataContainer::getSignalValue(CBK_GET_CURRENT_TIME);
+    const auto *getTime = std::any_cast<std::function<RtcTime()>>(&clockCallback);
+    const String timestamp = getTime && *getTime ? (*getTime)().toString() : String{};
+    DigitalEventOccurrence occurrence{eventId, normalizedSource, timestamp};
     eventsQueue.push(occurrence);
     DataContainer::setSignalValue(SIG_LAST_DIGITAL_EVENT, occurrence);
     return true;
@@ -434,8 +436,11 @@ void DigitalEventReceiver::updateEnablingConditionsViaJson(String &json)
 
 void DigitalEventReceiver::deinit()
 {
-    // We only have NVM data if we handshaked at least 1 slave node
-    /* Write NVM data for DigitalEventReceiver application */
+    stageConfigurationForSave();
+}
+
+void DigitalEventReceiver::stageConfigurationForSave()
+{
     uint16_t sizeOfNvm = (e_BLOCK_DIGITAL_EVENT_6 - e_BLOCK_DIGITAL_EVENT_1 + 1) * PERSISTENT_DATABLOCK_SIZE;
     /* Allocate memory for NVM data */
     uint8_t *nvmData = static_cast<uint8_t *>(calloc(sizeOfNvm, sizeof(uint8_t)));

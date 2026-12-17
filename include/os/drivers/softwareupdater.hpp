@@ -11,9 +11,11 @@ public:
     static bool isBusy();
     static bool start(const String &version);
     static bool requestRestart();
-    static String getVersionsJson();
     static String getStatusJson();
     static const char *target();
+
+private:
+    static String getVersionsJson();
 };
 
 #endif

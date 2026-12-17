@@ -9,6 +9,7 @@
 
 #include "build_info.h"
 #include "os/Logger.hpp"
+#include "os/datacontainer/DataContainer.hpp"
 #include "os/drivers/update_server_ca.hpp"
 
 #ifndef HCS_UPDATE_SERVER
@@ -36,7 +37,6 @@ String statusMessage = "No update running.";
 size_t expectedSize = 0;
 size_t downloadedSize = 0;
 unsigned long lastDataTime = 0;
-unsigned long restartAt = 0;
 bool sha256Started = false;
 
 void releaseChecksum()
@@ -166,6 +166,7 @@ void SoftwareUpdater::init()
 {
     state = UpdateState::Idle;
     statusMessage = "No update running.";
+    DataContainer::setSignalValue(CBK_GET_FIRMWARE_VERSIONS_JSON, std::function<String()>{getVersionsJson});
 }
 
 bool SoftwareUpdater::isBusy()
@@ -306,12 +307,6 @@ bool SoftwareUpdater::start(const String &version)
 
 void SoftwareUpdater::cyclic()
 {
-    if (state == UpdateState::Restarting)
-    {
-        if (millis() >= restartAt)
-            ESP.restart();
-        return;
-    }
     if (state != UpdateState::Downloading)
         return;
 
@@ -347,6 +342,7 @@ bool SoftwareUpdater::requestRestart()
         return false;
     state = UpdateState::Restarting;
     statusMessage = "Restarting device.";
-    restartAt = millis() + 1000;
+    std::any_cast<ResetDeviceCallback>(DataContainer::getSignalValue(CBK_RESET_DEVICE))(
+        1000, RestartReason::FirmwareUpdate);
     return true;
 }

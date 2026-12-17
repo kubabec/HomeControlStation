@@ -115,6 +115,41 @@ void setup(const std::vector<std::pair<uint64_t, DigitalEvent::Event>>& records,
 bool NetworkDriver::send(MessageUDP& message) { ++acknowledgements; sentPackets.push_back(message); return true; }
 bool NetworkDriver::sendBroadcast(MessageUDP& message) { sentPackets.push_back(message); return true; }
 
+TEST_CASE("Digital event timestamps use the current time callback when available")
+{
+    setup({});
+    DataContainer::setSignalValue(CBK_GET_CURRENT_TIME, std::function<RtcTime()>{[] {
+        return RtcTime{.sec = 56, .min = 34, .hour = 12, .mday = 5, .mon = 4, .year = 2026};
+    }});
+    DigitalEventReceiver::fireEvent(42);
+    auto latest = std::any_cast<DigitalEventOccurrence>(DataContainer::getSignalValue(SIG_LAST_DIGITAL_EVENT));
+    EXPECT_EQ(latest.time, String("2026.04.05 12:34:56"));
+
+    DataContainer::setSignalValue(CBK_GET_CURRENT_TIME, std::any{});
+    DigitalEventReceiver::fireEvent(43);
+    latest = std::any_cast<DigitalEventOccurrence>(DataContainer::getSignalValue(SIG_LAST_DIGITAL_EVENT));
+    EXPECT_EQ(latest.eventId, uint64_t(43));
+    EXPECT_EQ(latest.time, String(""));
+}
+
+TEST_CASE("Digital event staging callback writes mappings and conditions to the NVM mirror")
+{
+    setup({{42, {1, 1, 21}}}, true);
+    std::array<uint8_t, e_NUMBER_OF_PERSISTENT_BLOCKS> recordCounts{};
+    DataContainer::setSignalValue(CBK_SET_NVM_DATABLOCK,
+        std::function<bool(PersistentDatablockID, uint8_t*)>{[&recordCounts](PersistentDatablockID block, uint8_t *data) {
+            recordCounts[block] = data[1];
+            return true;
+        }});
+    const auto stageConfig = std::any_cast<std::function<void()>>(DataContainer::getSignalValue(CBK_STAGE_DIGITAL_EVENT_CONFIG));
+    stageConfig();
+    DataContainer::setSignalValue(CBK_SET_NVM_DATABLOCK, std::any{});
+
+    EXPECT_EQ(recordCounts[e_BLOCK_DIGITAL_EVENT_1], uint8_t(1));
+    EXPECT_EQ(recordCounts[e_BLOCK_ENABLING_CONDITIONS_1], uint8_t(1));
+    EXPECT_EQ(recordCounts[e_BLOCK_DIGITAL_EVENT_CONDITIONS_1], uint8_t(1));
+}
+
 TEST_CASE("Digital event dispatch bypasses busy devices without losing local actions")
 {
     setup({{42, {1, 1, 21}}, {42, {2, 2, 21}}, {42, {3, 3, 21}}, {42, {4, 4, 21}}});

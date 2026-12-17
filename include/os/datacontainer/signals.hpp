@@ -1,7 +1,7 @@
 #ifndef SIGNALS_H
 #define SIGNALS_H
 
-#define NUMBER_OF_SIGNALS 57
+#define NUMBER_OF_SIGNALS 59
 
 /**
  * @file include/os/datacontainer/signals.hpp
@@ -38,12 +38,12 @@ enum Signal
     CBK_GET_NVM_DATABLOCK,
     /* TYpe: ConfigSlotsDataType - container with hardware pins configuration and logical devices extraction */
     SIG_CONFIG_SLOTS,
-    /* Type: std:function<void()> - callback to reboot */
+    /* Type: ResetDeviceCallback - callback to reboot after a delay in milliseconds */
     CBK_RESET_DEVICE,
     /* TYpe: std::array<SystemErrorType, ERR_MONT_ERROR_COUNT> - container with actual system error data */
     SIG_SYSTEM_ERROR_LIST,
-    /* Type: std:function<void(void)> - callback to erase NVM data */
-    CBK_MASS_ERASE,
+    /* Reserved former erase callback slot */
+    SIG_RESERVED_MASS_ERASE,
     /* Type: std:function<bool(RequestType, bool)> - callback to signal receivers */
     CBK_REGISTER_REQUEST_RECEIVER,
     /* Type: std:function<bool(ResponseType, bool)> - callback to signal receivers */
@@ -83,7 +83,7 @@ enum Signal
 
 
     
-    /* Type: std::function<string()>*/
+    /* Type: std::function<RtcTime()> - TimeMaster: current local time */
     CBK_GET_CURRENT_TIME,
 
 
@@ -129,7 +129,17 @@ enum Signal
     /* Type: std::vector<uint8_t> - IDs of system enabling conditions currently provided by TimeMaster */
     SIG_SYSTEM_ENABLING_CONDITIONS,
     /* Type: DigitalEventOccurrence - last processed digital event (mapped or not) with source and time; empty eventId/time until first event */
-    SIG_LAST_DIGITAL_EVENT
+    SIG_LAST_DIGITAL_EVENT,
+    /* Type: std::function<RestartReason()> - ConfigProvider: reason recorded for the last restart */
+    CBK_GET_LAST_RESET_REASON,
+    /* Type: std::function<std::vector<DisplayInfo>()> - DisplayServer: discovered display metadata */
+    CBK_GET_KNOWN_DISPLAYS,
+    /* Type: std::function<void()> - DigitalEventReceiver: stage event configuration in the NVM mirror */
+    CBK_STAGE_DIGITAL_EVENT_CONFIG,
+    /* Type: std::function<String()> - ConfigProvider: credentials rollout status as JSON */
+    CBK_GET_CREDENTIALS_ROLLOUT_STATUS_JSON,
+    /* Type: std::function<String()> - SoftwareUpdater: available firmware releases as JSON */
+    CBK_GET_FIRMWARE_VERSIONS_JSON
 };
-static_assert(SIG_LAST_DIGITAL_EVENT < NUMBER_OF_SIGNALS, "NUMBER_OF_SIGNALS too small for Signal enum");
+static_assert(CBK_GET_FIRMWARE_VERSIONS_JSON < NUMBER_OF_SIGNALS, "NUMBER_OF_SIGNALS too small for Signal enum");
 #endif

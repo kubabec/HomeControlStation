@@ -51,7 +51,8 @@ void OTA::init(const String hostname, const String password)
     ArduinoOTA.onEnd([]() {
         Logger::log("\nEnd");
 
-        std::any_cast<std::function<void(uint16_t)>>(DataContainer::getSignalValue(CBK_RESET_DEVICE))(1000);
+        std::any_cast<ResetDeviceCallback>(DataContainer::getSignalValue(CBK_RESET_DEVICE))(
+            1000, RestartReason::FirmwareUpdate);
 
     });
     ArduinoOTA.onProgress([](unsigned int progress, unsigned int total) {

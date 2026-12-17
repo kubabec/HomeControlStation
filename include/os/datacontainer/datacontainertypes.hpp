@@ -12,12 +12,31 @@
 #include "os/datacontainer/NvmConfigSlotDefinition.hpp"
 #include "os/tools/messageUDP.hpp"
 #include <ArduinoJson.h>
+#include <functional>
 #include <map>
 
 #define PERSISTENT_DATABLOCK_SIZE 50
 #define NUMBER_OF_CONFIG_SLOTS 6
 
 using RoomNamesMapping = std::map<uint8_t, String>;
+
+/** Restart causes stored in ConfigData. Keep the assigned values stable. */
+enum class RestartReason : uint8_t
+{
+    Unknown = 0,
+    OnDemand = 1,
+    GpioConfigUpdate = 2,
+    NodeConfigUpdate = 3,
+    ConfigImport = 4,
+    CredentialsUpdate = 5,
+    WifiCredentialsRollback = 6,
+    ExtendedMemorySetup = 7,
+    FirmwareUpdate = 8,
+    FactoryReset = 9,
+    ScheduledMaintenance = 10
+};
+
+using ResetDeviceCallback = std::function<void(uint16_t, RestartReason)>;
 
 // aktualny stan przerabianego requesta
 /* State of request processing */
@@ -391,4 +410,4 @@ namespace RtcEvent
     static_assert(sizeof(Schedule) == 16, "RTC event NVM record size must remain stable");
 }
 
-#endif 
+#endif

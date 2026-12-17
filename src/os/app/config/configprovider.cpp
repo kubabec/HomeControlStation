@@ -3,8 +3,10 @@
 
 #include <os/app/config/PersistentMemoryAccess.hpp>
 #include <os/app/config/ExtendedMemoryManager.hpp>
+#include "os/app/config/credentialsrollout.hpp"
 #include <os/drivers/networkdriver.hpp>
 #include <ArduinoJson.h>
+#include <esp_system.h>
 #include "os/datacontainer/datacontainertypes.hpp"
 #include <Regexp.h>
 
@@ -19,6 +21,12 @@ uint16_t ConfigProvider::totalNvmSize = 0;
 bool ConfigProvider::nvmDataAvailable = false;
 uint8_t ConfigProvider::restoredPersistentBlockCount = e_NUMBER_OF_PERSISTENT_BLOCKS;
 
+namespace
+{
+constexpr uint8_t SAFE_SHUTDOWN_MARKER = 37;
+constexpr char DEFAULT_PANEL_PASSWORD[] = "admin";
+}
+
 void ConfigProvider::init()
 {
     Logger::log("ConfigProvider init ...");
@@ -29,14 +37,20 @@ void ConfigProvider::init()
     if (readRamMirrorFromNvm())
     {
         Logger::log("safe flag : " + String((int)configRamMirror.safeShutdownFlag));
-        if (configRamMirror.safeShutdownFlag != 37)
+        if (configRamMirror.safeShutdownFlag != SAFE_SHUTDOWN_MARKER || esp_reset_reason() != ESP_RST_SW)
         {
+            configRamMirror.lastResetReason = RestartReason::Unknown;
             /* Unexpected reset detected! */
             UserInterfaceNotification notif{
                 .title = "Unexpected reset",
                 .body = "Device was restarted unexpectedly.",
                 .type = UserInterfaceNotification::ERROR};
             std::any_cast<UINotificationsControlAPI>(DataContainer::getSignalValue(SIG_UI_NOTIFICATIONS_CONTROL)).createNotification(notif);
+        }
+        if (static_cast<uint8_t>(configRamMirror.lastResetReason) >
+            static_cast<uint8_t>(RestartReason::ScheduledMaintenance))
+        {
+            configRamMirror.lastResetReason = RestartReason::Unknown;
         }
 
         configRamMirror.safeShutdownFlag = 0;
@@ -58,7 +72,7 @@ void ConfigProvider::init()
     }
     else
     {
-
+        configRamMirror.lastResetReason = RestartReason::Unknown;
         Logger::log("ConfigProvider:: Reading EEPROM failed, loading default configuration ...");
         NodeConfiguration emptyConfiguration;
         // Master device as default;
@@ -67,7 +81,7 @@ void ConfigProvider::init()
         emptyConfiguration.networkCredentialsAvailable = false;
         emptyConfiguration.nodeType = compiledHardwareNodeType();
 
-        emptyConfiguration.panelPassword = "admin";
+        emptyConfiguration.panelPassword = DEFAULT_PANEL_PASSWORD;
 
         /* Write DEFAULT configuration to DataContainer */
         // Obsolete signal to be removed
@@ -106,16 +120,17 @@ void ConfigProvider::init()
         static_cast<std::function<bool(PersistentDatablockID, uint8_t *)>>(ConfigProvider::getDatablock));
 
     DataContainer::setSignalValue(
-        CBK_MASS_ERASE,
-        static_cast<std::function<void(void)>>(ConfigProvider::massErase));
-
-    DataContainer::setSignalValue(
         CBK_RESTORE_OLD_WIFI_CREDENTIALS_AND_REBOOT,
         static_cast<std::function<void(void)>>(ConfigProvider::restoreOldWiFiCredentialsAndReboot));
 
     DataContainer::setSignalValue(
         CBK_SET_DAY_TIME_CONFIG,
         static_cast<std::function<bool(const DayTimeRanges &, int8_t)>>(ConfigProvider::setDayTimeConfig));
+
+    DataContainer::setSignalValue(CBK_GET_LAST_RESET_REASON, std::function<RestartReason()>{getLastResetReason});
+    DataContainer::setSignalValue(CBK_GET_CREDENTIALS_ROLLOUT_STATUS_JSON, std::function<String()>{[] {
+        return CredentialsRollout::statusJson();
+    }});
 
     Logger::log("... done");
 }
@@ -157,6 +172,10 @@ void ConfigProvider::updateNodeConfigurationSignal()
     validConfiguration.nodeType = configRamMirror.nodeType;
     validConfiguration.configurationInitialized = isConfigurationInitialized();
     validConfiguration.panelPassword = String(configRamMirror.panelPassword);
+    if (!validConfiguration.configurationInitialized && validConfiguration.panelPassword.length() == 0)
+    {
+        validConfiguration.panelPassword = DEFAULT_PANEL_PASSWORD;
+    }
     memcpy(&validConfiguration.dayTimeRanges, configRamMirror.dayTimeRanges, sizeof(DayTimeRanges));
     {
         const int zone = (int)configRamMirror.timeZoneOffset - DayTime::TIME_ZONE_NVM_BIAS;
@@ -368,7 +387,7 @@ bool ConfigProvider::setCredentialsOnly(const String &ssid, const String &wifiPa
     return true;
 }
 
-bool ConfigProvider::saveRamMirrorToNvm()
+bool ConfigProvider::saveRamMirrorToNvm(bool clearExtendedMemory)
 {
     bool retVal = false;
 
@@ -397,12 +416,14 @@ bool ConfigProvider::saveRamMirrorToNvm()
         const bool saved = restoredPersistentBlockCount < e_NUMBER_OF_PERSISTENT_BLOCKS
                                ? PersistentMemoryAccess::saveDataMigratingExtendedMemory(
                                      mergedBuffer, mergedBufferSize, restoredDataSize, MAX_EXT_MEMORY_SIZE_TOTAL)
-                               : PersistentMemoryAccess::saveData(mergedBuffer, mergedBufferSize);
+                               : PersistentMemoryAccess::saveData(mergedBuffer, mergedBufferSize, clearExtendedMemory);
         if (saved)
         {
             restoredPersistentBlockCount = e_NUMBER_OF_PERSISTENT_BLOCKS;
-            /* Update data container signals */
-            updateNodeConfigurationSignal();
+            if (!clearExtendedMemory)
+            {
+                updateNodeConfigurationSignal();
+            }
             retVal = true;
         }
         else
@@ -584,15 +605,26 @@ bool ConfigProvider::flushNvmData()
     return saveRamMirrorToNvm();
 }
 
-void ConfigProvider::deinit()
+RestartReason ConfigProvider::getLastResetReason()
 {
-    configRamMirror.safeShutdownFlag = 37;
-    flushNvmData();
+    return configRamMirror.lastResetReason;
 }
 
-void ConfigProvider::massErase()
+void ConfigProvider::deinit(RestartReason reason)
 {
-    PersistentMemoryAccess::massErase(totalNvmSize);
+    const bool factoryReset = reason == RestartReason::FactoryReset;
+    if (factoryReset)
+    {
+        configRamMirror = ConfigData{};
+        configRamMirror.isHttpServer = 1;
+        configRamMirror.isRcServer = 1;
+        memset(dataBlocksRamMirror, 0, sizeof(dataBlocksRamMirror));
+        restoredPersistentBlockCount = e_NUMBER_OF_PERSISTENT_BLOCKS;
+    }
+
+    configRamMirror.safeShutdownFlag = SAFE_SHUTDOWN_MARKER;
+    configRamMirror.lastResetReason = reason;
+    saveRamMirrorToNvm(factoryReset);
 }
 
 void ConfigProvider::restoreOldWiFiCredentialsAndReboot()
@@ -600,7 +632,7 @@ void ConfigProvider::restoreOldWiFiCredentialsAndReboot()
     memcpy(configRamMirror.networkSSID, configRamMirror.legacySSID, SSID_LENGTH);
     memcpy(configRamMirror.networkPassword, configRamMirror.legacyPassword, PASSWORD_LENGTH);
 
-    // get OS reboot function signal CBK_RESET_DEVICE
-    std::any_cast<std::function<void(uint16_t)>>(DataContainer::getSignalValue(CBK_RESET_DEVICE))(1000);
+    std::any_cast<ResetDeviceCallback>(DataContainer::getSignalValue(CBK_RESET_DEVICE))(
+        1000, RestartReason::WifiCredentialsRollback);
 }
 

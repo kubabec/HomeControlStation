@@ -28,7 +28,7 @@ DHT tempSensor(HCS_ONBOARD_TEMP_SENSOR_PIN, DHT11);
 
 bool OperatingSystem::isHttpServerRunning = false;
 bool OperatingSystem::isRCServerRunning = false;
-bool OperatingSystem::resetPending = false;
+std::optional<RestartReason> OperatingSystem::pendingReset;
 int OperatingSystem::resetCountdown = 50;
 uint16_t OperatingSystem::runtimeNodeHash = 0;
 uint16_t OperatingSystem::uniqueLifecycleId = 0;
@@ -79,7 +79,7 @@ void OperatingSystem::init()
     uniqueLifecycleId = (uint16_t)random(10, 10000);
     DataContainer::setSignalValue(CBK_DISPLAY_RAM_USAGE, static_cast<std::function<ServiceInformation()>>(OperatingSystem::displayRamUsage));
 
-    DataContainer::setSignalValue(CBK_RESET_DEVICE, static_cast<std::function<void(uint16_t)>>(OperatingSystem::reset));
+    DataContainer::setSignalValue(CBK_RESET_DEVICE, ResetDeviceCallback{OperatingSystem::reset});
     DataContainer::setSignalValue(CBK_CALCULATE_RUNTIME_NODE_HASH, static_cast<std::function<uint16_t()>>(OperatingSystem::calculateRuntimeNodeHash));
     DataContainer::setSignalValue(CBK_START_NVM_SAVE_TIMER, static_cast<std::function<void()>>(OperatingSystem::activateNvmSaveTimer));
 
@@ -195,13 +195,20 @@ void OperatingSystem::task50ms()
     CyclicProfiler::call("ExtendedMemoryManager", ExtendedMemoryManager::cyclic);
     CyclicProfiler::call("RFManager", RFManager::cyclic);
 
-    if (resetPending)
+    if (pendingReset)
     {
         resetCountdown -= 50;
 
         if (resetCountdown <= 0)
         {
-            performReset();
+            if (*pendingReset != RestartReason::ScheduledMaintenance || SafeResetManager::confirmScheduledReset())
+            {
+                performReset(*pendingReset);
+            }
+            else
+            {
+                pendingReset.reset();
+            }
         }
     }
 
@@ -210,7 +217,10 @@ void OperatingSystem::task50ms()
 
 void OperatingSystem::task100ms()
 {
-    SafeResetManager::cyclic();
+    if (!pendingReset && SafeResetManager::cyclic())
+    {
+        reset(500, RestartReason::ScheduledMaintenance);
+    }
     if (isHttpServerRunning)
     {
         CyclicProfiler::call("HomeLightHttpServer", HomeLightHttpServer::cyclic);
@@ -286,11 +296,13 @@ void OperatingSystem::task1s()
     }
 }
 
-void OperatingSystem::reset(uint16_t delay)
+void OperatingSystem::reset(uint16_t delay, RestartReason reason)
 {
-    if (!resetPending)
+    if (!pendingReset ||
+        (*pendingReset == RestartReason::ScheduledMaintenance && reason != RestartReason::ScheduledMaintenance) ||
+        (*pendingReset != RestartReason::FactoryReset && reason == RestartReason::FactoryReset))
     {
-        resetPending = true;
+        pendingReset = reason;
         resetCountdown = delay;
     }
 }
@@ -313,10 +325,13 @@ void OperatingSystem::saveNvmData()
     RFManager::flushNvmData();
 }
 
-void OperatingSystem::performReset()
+void OperatingSystem::performReset(RestartReason reason)
 {
     // Record that this reset is intentional before any component teardown can fail.
-    ConfigProvider::deinit();
+    if (reason != RestartReason::FactoryReset)
+    {
+        ConfigProvider::deinit(reason);
+    }
 
     DeviceProvider::deinit();
 
@@ -354,7 +369,7 @@ void OperatingSystem::performReset()
 
     ExtendedMemoryManager::deinit();
     /* This app must be last, as it saves NVM data */
-    ConfigProvider::deinit();
+    ConfigProvider::deinit(reason);
 
     ESP.restart();
 }
@@ -549,8 +564,8 @@ void OperatingSystem::detectHwMassEraseRequest()
     { /* keep it first, to execute reset in the next execution to avoid reset when bootloader btn is pressed */
         if (digitalRead(0) == 1)
         { /* button was released, reset can be performed */
-            std::any_cast<std::function<void(void)>>(DataContainer::getSignalValue(CBK_MASS_ERASE))();
-            std::any_cast<std::function<void(uint16_t)>>(DataContainer::getSignalValue(CBK_RESET_DEVICE))(1000);
+            isMassEraseRequestActivated = false;
+            reset(1000, RestartReason::FactoryReset);
         }
     }
 

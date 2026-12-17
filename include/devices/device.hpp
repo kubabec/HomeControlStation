@@ -81,6 +81,8 @@ typedef enum
     DEVSERVICE_BRIGHTNESS_50,
     /** WarmColdLedStrip: Set brightness to 75%. */
     DEVSERVICE_BRIGHTNESS_75,
+    /** Reports whether a scheduled restart may proceed using a one-byte output buffer. */
+    DEVSERVICE_ESP_RESET_ALLOWED,
     DEVSERVICE_INVALID
 } DeviceServicesType;
 
@@ -371,6 +373,17 @@ class Device
 private:
     /** Internal device identifier for the default runtime mapping. */
     uint8_t DeviceIdentifier = 0xFF;
+
+protected:
+    static ServiceRequestErrorCode writeResetAllowed(ServiceParameters_set3 param, bool allowed)
+    {
+        if (param.buff == nullptr || param.size != 1 || param.direction != e_OUT_from_DEVICE)
+        {
+            return SERV_EXECUTION_FAILURE;
+        }
+        param.buff[0] = allowed ? 1 : 0;
+        return SERV_SUCCESS;
+    }
 
 public:
     /** Allows device instances to be owned and destroyed through the base interface. */

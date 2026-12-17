@@ -16,10 +16,9 @@ class PersistentMemoryAccess
 public:
     static void init(uint16_t eepromSize, uint16_t extendedMemorySize);
 
-    static bool saveData(uint8_t* data, uint16_t size);
+    static bool saveData(uint8_t* data, uint16_t size, bool clearExtendedMemory = false);
     static bool saveDataMigratingExtendedMemory(uint8_t* data, uint16_t size, uint16_t legacyDataSize, uint16_t extendedMemorySize);
     static bool readData(uint8_t* buffer, uint16_t size);
-    static void massErase(uint16_t eepromSize);
 
     static void readExtendedMemoryWithOffset(uint16_t offsetToStandardData, uint8_t* buffer, uint16_t size);
     static void writeExtendedMemory(uint16_t offset, uint8_t* buffer, uint16_t size);

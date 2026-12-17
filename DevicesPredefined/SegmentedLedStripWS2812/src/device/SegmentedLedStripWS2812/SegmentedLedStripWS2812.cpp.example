@@ -735,6 +735,17 @@ ServiceRequestErrorCode SegmentedLedStripWS2812::service(DeviceServicesType serv
 
     switch (serviceType)
     {
+    case DEVSERVICE_ESP_RESET_ALLOWED:
+        for (uint8_t i = 0; i < segmentCount; ++i)
+        {
+            const auto &segment = segments[i];
+            if (segment.isOn || segment.ongoingAnimation != nullptr || segment.switchOffAnimation != nullptr)
+            {
+                return writeResetAllowed(param, false);
+            }
+        }
+        return writeResetAllowed(param, true);
+
     case DEVSERVICE_GET_ADVANCED_CONTROLS:
     case DEVSERVICE_GET_DETAILED_COLORS:
         return getAdvancedControls(param);

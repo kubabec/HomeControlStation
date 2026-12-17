@@ -38,9 +38,10 @@ public:
      * @param msg Packet produced by a display or control application.
      */
     static void receiveUDP(MessageUDP &msg);
-    static const std::vector<Display>& getKnownDisplays();
 
 private:
+    static std::vector<DisplayInfo> getKnownDisplayInfo();
+
     /**
      * Displays currently known to the station and still considered reachable.
      */

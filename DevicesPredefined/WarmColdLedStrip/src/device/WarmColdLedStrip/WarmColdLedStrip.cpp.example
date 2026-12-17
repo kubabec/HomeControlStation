@@ -424,6 +424,9 @@ ServiceRequestErrorCode WarmColdLedStrip::service(DeviceServicesType serviceType
 {
     switch (serviceType)
     {
+    case DEVSERVICE_ESP_RESET_ALLOWED:
+        return writeResetAllowed(param, !isOn && currentBrightness == targetBrightness);
+
     case DEVSERVICE_SET_EXT_MEMORY_PTR:
         if (param.size == 2 && param.buff != nullptr)
         {

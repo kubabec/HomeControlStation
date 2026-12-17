@@ -101,6 +101,14 @@ a non-interactive warning covers the top bar only; the device controls remain
 available. A master-driven room switch in the top-left corner toggles the whole
 room the way the web UI does. See the [display implementation overview](ARCHITECTURE.md#display-terminal-and-local-device-control).
 
+## Scheduled restarts
+
+Each node first checks whether it can restart after 30 hours of uptime. It can
+restart at any time of day once its local devices permit it. Active switches and
+LED strips can postpone the restart while they are on or completing a power
+transition. A blocked node tries again 20 minutes later. See the
+[scheduled restart flow](ARCHITECTURE.md#scheduled-restarts).
+
 ## Firmware updates
 
 In the web interface's service-mode configuration page, choose **Software

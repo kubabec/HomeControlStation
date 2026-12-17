@@ -193,7 +193,8 @@ void DeviceManager::init()
 
         if (isOneMoreRebootNeeded)
         {
-            std::any_cast<std::function<void(uint16_t)>>(DataContainer::getSignalValue(CBK_RESET_DEVICE))(100);
+            std::any_cast<ResetDeviceCallback>(DataContainer::getSignalValue(CBK_RESET_DEVICE))(
+                100, RestartReason::ExtendedMemorySetup);
         }
     }
 
@@ -641,7 +642,8 @@ bool DeviceManager::setLocalSetupViaJson(String &json)
 
     Logger::log("New config JSON received, reboot ...");
 
-    std::any_cast<std::function<void(uint16_t)>>(DataContainer::getSignalValue(CBK_RESET_DEVICE))(1000);
+    std::any_cast<ResetDeviceCallback>(DataContainer::getSignalValue(CBK_RESET_DEVICE))(
+        1000, RestartReason::GpioConfigUpdate);
 
     //{"devices":[{"type":"OnOff","id":1,"enabled":true,"name":"name","pin":"1","room":"2","briSup":"1"}]}
 
@@ -747,7 +749,7 @@ ServiceRequestErrorCode DeviceManager::service(
             /* run the service and return execution code */
 
             retVal = device->service(serviceType, param);
-            if (retVal == SERV_SUCCESS)
+            if (retVal == SERV_SUCCESS && serviceType != DEVSERVICE_ESP_RESET_ALLOWED)
             {
                 updateDeviceDescriptionSignal();
             };

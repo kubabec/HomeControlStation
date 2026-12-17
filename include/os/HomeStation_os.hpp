@@ -6,6 +6,7 @@
 #define HOME_LIGHT_OK_H
 
 #include <WiFiUdp.h>
+#include <optional>
 #include <string>
 
 #include "os/CyclicProfiler.hpp"
@@ -60,13 +61,12 @@ private:
     /** UI block interval used to throttle user interaction. */
     static long long uIBlockTime;
 
-    /** Signals that a reset is queued. */
-    static bool resetPending;
+    static std::optional<RestartReason> pendingReset;
     /** Countdown remaining until system restart. */
     static int resetCountdown;
     
     /** Forces the running system through the reset path. */
-    static void performReset();
+    static void performReset(RestartReason reason);
     /** Calculates a node-specific runtime hash used for diagnostics. */
     static uint16_t calculateRuntimeNodeHash();
     /** Clears expired access-level grants and updates the security state. */
@@ -96,9 +96,10 @@ public:
     static void init();
     /**
      * @brief Schedules a delayed system reset.
-     * @param delay Delay before restart in milliseconds or scheduler units.
+     * @param delay Delay before restart in milliseconds.
+     * @param reason Cause to save when the restart is performed.
      */
-    static void reset(uint16_t delay);
+    static void reset(uint16_t delay, RestartReason reason);
 
     /**
      * @brief Provides a summary of current RAM usage and allocation health.
