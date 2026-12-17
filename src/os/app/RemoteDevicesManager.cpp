@@ -1,4 +1,5 @@
 #include <os/app/RemoteDevicesManager.hpp>
+#include <algorithm>
 #include "os/Logger.hpp"
 
 /**
@@ -10,6 +11,7 @@
 std::vector<DeviceDescription> RemoteDevicesManager::remoteDevicesCollection;
 std::map<uint8_t, RCTranslation> RemoteDevicesManager::currentIdMapping;
 std::array<ExternalNodeMapping, MAX_EXTERNAL_NODES> RemoteDevicesManager::mappingSlotsForExternalNodes;
+bool RemoteDevicesManager::layoutResetPending = false;
 RemoteDevicesManager::RDM_RequestProcessingState RemoteDevicesManager::requestProcessingState = RDM_NO_REQUEST;
 RemoteDevicesManager::ServiceCallFingerprint RemoteDevicesManager::currentRequestFingerprint;
 ServiceRequestErrorCode RemoteDevicesManager::currentRequestRespErrorCode;
@@ -21,15 +23,20 @@ const void *lastSet1RequestOwner = nullptr;
 ServiceOverloadingFunction localCopyOfLastOverloading = serviceCall_INVALID;
 
 const uint8_t NVM_VALID_FLAG = 0xC4;
+constexpr size_t NODE_LAYOUT_STORAGE_BYTES = (e_BLOCK_RDM_5 - e_BLOCK_RDM_1 + 1) * PERSISTENT_DATABLOCK_SIZE;
+static_assert(1 + MAX_EXTERNAL_NODES * sizeof(ExternalNodeMapping) <= NODE_LAYOUT_STORAGE_BYTES,
+              "The remote node layout must fit its existing NVM blocks");
 
 void RemoteDevicesManager::init()
 {
     Logger::log("RemoteDevicesManager init ...");
+    layoutResetPending = false;
+    mappingSlotsForExternalNodes = {};
 
     /* Read NVM data for RemoteDevicesManager application */
-    uint16_t sizeOfNvm = (e_BLOCK_RDM_5 - e_BLOCK_RDM_1 + 1) * PERSISTENT_DATABLOCK_SIZE;
+    const uint16_t sizeOfNvm = NODE_LAYOUT_STORAGE_BYTES;
     /* Allocate memory for NVM data */
-    uint8_t *nvmData = (uint8_t *)malloc(sizeOfNvm);
+    uint8_t *nvmData = static_cast<uint8_t *>(calloc(sizeOfNvm, sizeof(uint8_t)));
     uint8_t offset = 0;
     if (nvmData != nullptr)
     {
@@ -49,7 +56,7 @@ void RemoteDevicesManager::init()
         if (nvmData[0] == NVM_VALID_FLAG)
         {
             size_t arr_bytes = mappingSlotsForExternalNodes.size() * sizeof(ExternalNodeMapping);
-            if (sizeOfNvm < arr_bytes)
+            if (sizeOfNvm < arr_bytes + 1)
             {
                 Logger::log("RemoteDevicesManager:// NVM restoration error, invalid size");
             }
@@ -79,6 +86,8 @@ void RemoteDevicesManager::init()
     }
 
     DataContainer::subscribe(SIG_RC_DEVICES_INTERNAL_TUNNEL, RemoteDevicesManager::tunnelDataUpdate);
+    DataContainer::setSignalValue(CBK_GET_KNOWN_REMOTE_NODE_COUNT, std::function<size_t()>{getKnownRemoteNodeCount});
+    DataContainer::setSignalValue(CBK_RESET_REMOTE_NODE_LAYOUT, std::function<bool()>{resetNodeLayout});
 
     std::any_cast<std::function<bool(RequestType, std::function<bool(RcResponse &)>)>>(DataContainer::getSignalValue(CBK_REGISTER_RESPONSE_RECEIVER))(SERVICE_CALL_REQ, RemoteDevicesManager::receiveResponse);
 
@@ -174,6 +183,9 @@ uint8_t RemoteDevicesManager::getMappingOffsetForNode(uint64_t &nodeMAC)
 
 void RemoteDevicesManager::tunnelDataUpdate(std::any remoteDevices)
 {
+    if (layoutResetPending)
+        return;
+
     if (auto p = std::any_cast<std::vector<DeviceDescription>>(&remoteDevices))
     {
         remoteDevicesCollection = *p;
@@ -259,37 +271,61 @@ RCTranslation RemoteDevicesManager::getTranslationFromUnique(uint8_t uniqueId)
 
 void RemoteDevicesManager::deinit()
 {
-    // We only have NVM data if we handshaked at least 1 slave node
-    /* Write NVM data for RemoteDevicesManager application */
-    uint16_t sizeOfNvm = (e_BLOCK_RDM_5 - e_BLOCK_RDM_1 + 1) * PERSISTENT_DATABLOCK_SIZE;
-    /* Allocate memory for NVM data */
-    uint8_t *nvmData = (uint8_t *)malloc(sizeOfNvm);
+    stageNodeLayout();
+}
 
-    // Data validity indicator
-    nvmData[0] = NVM_VALID_FLAG;
-    // Serialize the array
-    size_t arr_bytes = mappingSlotsForExternalNodes.size() * sizeof(ExternalNodeMapping);
-    // Logger::log("arr_bytes: " + String((int)arr_bytes));
-    memcpy(&(nvmData[1]), mappingSlotsForExternalNodes.data(), arr_bytes);
+size_t RemoteDevicesManager::getKnownRemoteNodeCount()
+{
+    return std::count_if(mappingSlotsForExternalNodes.begin(), mappingSlotsForExternalNodes.end(),
+                         [](const auto &slot) { return slot.isUsed != 0; });
+}
 
-    uint8_t offset = 0;
+bool RemoteDevicesManager::stageNodeLayout()
+{
+    const auto callback = DataContainer::getSignalValue(CBK_SET_NVM_DATABLOCK);
+    const auto *writeBlock = std::any_cast<std::function<bool(PersistentDatablockID, uint8_t *)>>(&callback);
+    if (!writeBlock || !*writeBlock)
+        return false;
 
-    for (uint8_t blockID = e_BLOCK_RDM_1; blockID <= e_BLOCK_RDM_5; blockID++)
+    uint8_t nvmData[NODE_LAYOUT_STORAGE_BYTES]{NVM_VALID_FLAG};
+    memcpy(nvmData + 1, mappingSlotsForExternalNodes.data(), mappingSlotsForExternalNodes.size() * sizeof(ExternalNodeMapping));
+    for (uint8_t blockId = e_BLOCK_RDM_1; blockId <= e_BLOCK_RDM_5; ++blockId)
     {
-        /* call GET_NVM_DATABLOCK for current datablock to read NVM data */
-        std::any_cast<std::function<bool(PersistentDatablockID, uint8_t *)>>(
-            DataContainer::getSignalValue(CBK_SET_NVM_DATABLOCK))(
-            (PersistentDatablockID)blockID, // Datablock ID
-            (uint8_t *)&nvmData[offset]     // local memory buffer for datablock data
-        );
-
-        /* Shift the offset, that next datablock will be written next to previous in 'nvmData' */
-        offset += PERSISTENT_DATABLOCK_SIZE;
+        const auto offset = (blockId - e_BLOCK_RDM_1) * PERSISTENT_DATABLOCK_SIZE;
+        if (!(*writeBlock)(static_cast<PersistentDatablockID>(blockId), nvmData + offset))
+            return false;
     }
-    // Logger::log("RemoteDevicesManager:// Data serialized.");
+    return true;
+}
 
-    /* release heap buffer */
-    free(nvmData);
+bool RemoteDevicesManager::resetNodeLayout()
+{
+    if (layoutResetPending)
+        return true;
+
+    const auto commitCallback = DataContainer::getSignalValue(CBK_COMMIT_NVM_DATA);
+    const auto *commit = std::any_cast<std::function<bool()>>(&commitCallback);
+    const auto resetCallback = DataContainer::getSignalValue(CBK_RESET_DEVICE);
+    const auto *reset = std::any_cast<ResetDeviceCallback>(&resetCallback);
+    if (!commit || !*commit || !reset || !*reset)
+        return false;
+
+    const auto previousLayout = mappingSlotsForExternalNodes;
+    layoutResetPending = true;
+    mappingSlotsForExternalNodes = {};
+    if (!stageNodeLayout() || !(*commit)())
+    {
+        mappingSlotsForExternalNodes = previousLayout;
+        stageNodeLayout();
+        layoutResetPending = false;
+        return false;
+    }
+
+    currentIdMapping.clear();
+    remoteDevicesCollection.clear();
+    DataContainer::setSignalValue(SIG_REMOTE_COLLECTION, std::vector<DeviceDescription>{});
+    (*reset)(1000, RestartReason::RemoteNodeLayoutReset);
+    return true;
 }
 
 void RemoteDevicesManager::cyclic()

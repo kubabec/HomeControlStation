@@ -22,7 +22,7 @@ public:
 
     static void readExtendedMemoryWithOffset(uint16_t offsetToStandardData, uint8_t* buffer, uint16_t size);
     static void writeExtendedMemory(uint16_t offset, uint8_t* buffer, uint16_t size);
-    static void flushExtendedMemory();
+    static bool flushExtendedMemory();
 };
 
 

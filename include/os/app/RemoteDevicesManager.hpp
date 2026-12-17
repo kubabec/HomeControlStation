@@ -130,6 +130,10 @@ class RemoteDevicesManager
      * Slots reserved for tracking remote-node mappings and checking their occupancy.
      */
     static std::array<ExternalNodeMapping, MAX_EXTERNAL_NODES> mappingSlotsForExternalNodes;
+    static bool layoutResetPending;
+    static size_t getKnownRemoteNodeCount();
+    static bool stageNodeLayout();
+    static bool resetNodeLayout();
 
     /**
      * Finds the mapping slot reserved for the supplied node MAC address.

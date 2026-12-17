@@ -1,4 +1,5 @@
 #include "os/HwDependency/RFManager.hpp"
+#include <algorithm>
 #include <functional>
 #include <RCSwitch.h>
 #include <atomic>
@@ -6,7 +7,12 @@
 #include <freertos/queue.h>
 #include <freertos/task.h>
 
-#define NVM_DATA_VALID_FLAG 179
+namespace
+{
+constexpr uint8_t NVM_DATA_VALID_FLAG = 179;
+constexpr size_t RF_BUTTON_STORAGE_BYTES = (e_BLOCK_RFMANAGER_2 - e_BLOCK_RFMANAGER_1 + 1) * PERSISTENT_DATABLOCK_SIZE;
+constexpr size_t MAX_RF_BUTTONS_STORED = (RF_BUTTON_STORAGE_BYTES - 2) / sizeof(RFButtonInfo);
+}
 
 /**
  * @file src/os/app/HwDependency/RFManager.cpp
@@ -28,46 +34,26 @@ static bool receiverEnabled = false;
 
 void RFManager::init()
 {
-    RFButtonsControlAPI api;
-    api.startLearningMode = RFManager::startLearning;
-    api.resetConnectedButtons = RFManager::resetConnectedButtons;
-    api.deleteConnectedButton = RFManager::deleteConnectedButton;
-
-    DataContainer::setSignalValue(
-        SIG_RF_BUTTONS_CTRL_API,
-        static_cast<RFButtonsControlAPI>(api));
+    internalState = e_RF_IDLE;
+    connectedButtons.clear();
+    RFButtonsControlAPI api{};
+    api.getConnectedButtonCount = [] { return connectedButtons.size(); };
+    api.isLearningActive = [] { return internalState == e_RF_BUTTON_LEARNING; };
 
 #ifdef HAS_RF_RECEIVER
-
-    /* Read NVM data for HttpServer application */
-    uint16_t sizeOfNvm = (e_BLOCK_RFMANAGER_2 - e_BLOCK_RFMANAGER_1 + 1) * PERSISTENT_DATABLOCK_SIZE;
-    /* Allocate memory for NVM data */
-    uint8_t *nvmData = (uint8_t *)malloc(sizeOfNvm);
-    if (nvmData == nullptr)
-    {
-        Logger::log("RFManager:// Unable to allocate memory for NVM data loading!");
-        return;
-    }
-    uint8_t offset = 0;
+    uint8_t nvmData[RF_BUTTON_STORAGE_BYTES]{};
+    const auto readBlock = std::any_cast<std::function<bool(PersistentDatablockID, uint8_t *)>>(
+        DataContainer::getSignalValue(CBK_GET_NVM_DATABLOCK));
+    bool restored = true;
     for (uint8_t blockID = e_BLOCK_RFMANAGER_1; blockID <= e_BLOCK_RFMANAGER_2; blockID++)
     {
-        /* call GET_NVM_DATABLOCK for current datablock to read NVM data */
-        std::any_cast<std::function<bool(PersistentDatablockID, uint8_t *)>>(
-            DataContainer::getSignalValue(CBK_GET_NVM_DATABLOCK))(
-            (PersistentDatablockID)blockID, // Datablock ID
-            (uint8_t *)&nvmData[offset]     // local memory buffer for datablock data
-        );
-
-        /* Shift the offset, that next datablock will be written next to previous in 'nvmData' */
-        offset += PERSISTENT_DATABLOCK_SIZE;
+        const auto offset = (blockID - e_BLOCK_RFMANAGER_1) * PERSISTENT_DATABLOCK_SIZE;
+        restored &= readBlock(static_cast<PersistentDatablockID>(blockID), nvmData + offset);
     }
-
-    restoreConnectedButtons(nvmData, sizeOfNvm);
-
-    /* release heap buffer */
-    free(nvmData);
-
-    startLearning();
+    if (restored)
+    {
+        restoreConnectedButtons(nvmData, sizeof(nvmData));
+    }
     receptionQueue = xQueueCreate(64, sizeof(RFReceptionFrame));
     mySwitch.enableReceive(digitalPinToInterrupt(RX_PIN));
     receiverEnabled = true;
@@ -79,7 +65,11 @@ void RFManager::init()
         receptionQueue = nullptr;
         receptionTask = nullptr;
     }
+    api.startLearningMode = RFManager::startLearning;
+    api.resetConnectedButtons = RFManager::resetConnectedButtons;
+    api.deleteConnectedButton = RFManager::deleteConnectedButton;
 #endif
+    DataContainer::setSignalValue(SIG_RF_BUTTONS_CTRL_API, api);
 }
 
 void RFManager::handleLearningState(const RFReceptionFrame& frame)
@@ -95,6 +85,17 @@ void RFManager::handleLearningState(const RFReceptionFrame& frame)
             if (connectedButtons.size() < MAX_RF_BUTTONS_STORED)
             {
                 connectedButtons.insert(receivedButton);
+                if (!persistConnectedButtons())
+                {
+                    connectedButtons.erase(receivedButton);
+                    flushNvmData();
+                    internalState = e_RF_IDLE;
+                    notif.title = "RF button save failed";
+                    notif.body = "The button could not be saved. Start learning again to retry.";
+                    notif.type = UserInterfaceNotification::ERROR;
+                    std::any_cast<UINotificationsControlAPI>(DataContainer::getSignalValue(SIG_UI_NOTIFICATIONS_CONTROL)).createNotification(notif);
+                    return;
+                }
                 Logger::log("RFManager:// New RF button learned and stored. Total buttons stored: " + String((int)connectedButtons.size()));
                 notif.title = "RF Button learned";
                 notif.body = "New RF button (" + String((uint64_t)receivedButton.buttonUniqueNumber) + ") has been successfully learned and stored.";
@@ -148,6 +149,17 @@ void RFManager::cyclic()
         pressTracker.reset();
         if (receptionQueue != nullptr) xQueueReset(receptionQueue);
     }
+    const auto handleFrame = [](const RFReceptionFrame &frame) {
+        if (internalState == e_RF_BUTTON_LEARNING)
+        {
+            if (static_cast<uint32_t>(frame.receivedAt - learningStateStartTime) < TIMEOUT_RF_BUTTON_LEARNING_MS)
+                handleLearningState(frame);
+        }
+        else
+        {
+            handleIdleState(frame);
+        }
+    };
     RFReceptionFrame frame{};
     if (receptionQueue == nullptr)
     {
@@ -155,24 +167,18 @@ void RFManager::cyclic()
         frame.receivedAt = millis();
         if (frame.button.buttonUniqueNumber != 0)
         {
-            if (internalState == e_RF_BUTTON_LEARNING) handleLearningState(frame);
-            else handleIdleState(frame);
+            handleFrame(frame);
         }
     }
     else
     {
         while (xQueueReceive(receptionQueue, &frame, 0) == pdTRUE)
         {
-            if (internalState == e_RF_BUTTON_LEARNING)
-            {
-                if (static_cast<uint32_t>(frame.receivedAt - learningStateStartTime) <= TIMEOUT_RF_BUTTON_LEARNING_MS)
-                    handleLearningState(frame);
-            }
-            else handleIdleState(frame);
+            handleFrame(frame);
         }
     }
     if (internalState == e_RF_BUTTON_LEARNING &&
-        static_cast<uint32_t>(millis() - learningStateStartTime) > TIMEOUT_RF_BUTTON_LEARNING_MS)
+        static_cast<uint32_t>(millis() - learningStateStartTime) >= TIMEOUT_RF_BUTTON_LEARNING_MS)
     {
         internalState = e_RF_IDLE;
         pressTracker.suppressUntil(millis());
@@ -201,79 +207,70 @@ void RFManager::deinit()
         receptionQueue = nullptr;
     }
     pressTracker.reset();
+    internalState = e_RF_IDLE;
     flushNvmData();
 #endif
 }
 
-void RFManager::flushNvmData()
+bool RFManager::flushNvmData()
 {
 #ifdef HAS_RF_RECEIVER
-    uint16_t sizeOfNvm = (e_BLOCK_RFMANAGER_2 - e_BLOCK_RFMANAGER_1 + 1) * PERSISTENT_DATABLOCK_SIZE;
-    /* Allocate memory for NVM data */
-    uint8_t *nvmData = (uint8_t *)malloc(sizeOfNvm);
-
-    if (nvmData == nullptr)
-    {
-        Logger::log("RFManager:// Unable to allocate memory for NVM data saving!");
-        return;
-    }
-
-    saveConnectedButtons(nvmData, sizeOfNvm);
-
-    uint8_t offset = 0;
+    uint8_t nvmData[RF_BUTTON_STORAGE_BYTES]{};
+    saveConnectedButtons(nvmData);
+    const auto writeBlock = std::any_cast<std::function<bool(PersistentDatablockID, uint8_t *)>>(
+        DataContainer::getSignalValue(CBK_SET_NVM_DATABLOCK));
+    bool staged = true;
     for (uint8_t blockID = e_BLOCK_RFMANAGER_1; blockID <= e_BLOCK_RFMANAGER_2; blockID++)
     {
-        /* call GET_NVM_DATABLOCK for current datablock to read NVM data */
-        std::any_cast<std::function<bool(PersistentDatablockID, uint8_t *)>>(
-            DataContainer::getSignalValue(CBK_SET_NVM_DATABLOCK))(
-            (PersistentDatablockID)blockID, // Datablock ID
-            (uint8_t *)&nvmData[offset]     // local memory buffer for datablock data
-        );
-
-        /* Shift the offset, that next datablock will be written next to previous in 'nvmData' */
-        offset += PERSISTENT_DATABLOCK_SIZE;
+        const auto offset = (blockID - e_BLOCK_RFMANAGER_1) * PERSISTENT_DATABLOCK_SIZE;
+        staged &= writeBlock(static_cast<PersistentDatablockID>(blockID), nvmData + offset);
     }
-
-    /* release heap buffer */
-    free(nvmData);
+    return staged;
+#else
+    return false;
 #endif
 }
 
-void RFManager::restoreConnectedButtons(uint8_t *nvmPtr, uint16_t nvmSize)
+bool RFManager::persistConnectedButtons()
 {
-    // Were NVM data saved with any content?
-    if (nvmPtr[0] == NVM_DATA_VALID_FLAG)
-    {
-        uint8_t howManyButtonsSaved = nvmPtr[1];
-        for (int i = 0; i < howManyButtonsSaved; i++)
-        {
-            RFButtonInfo button;
-            memcpy(&button, &nvmPtr[2 + (i * sizeof(RFButtonInfo))], sizeof(RFButtonInfo));
+    const auto callback = DataContainer::getSignalValue(CBK_COMMIT_NVM_DATA);
+    const auto *commit = std::any_cast<std::function<bool()>>(&callback);
+    return commit && *commit && flushNvmData() && (*commit)();
+}
 
+void RFManager::restoreConnectedButtons(const uint8_t *nvmPtr, uint16_t nvmSize)
+{
+    if (nvmSize < 2 || nvmPtr[0] != NVM_DATA_VALID_FLAG)
+    {
+        return;
+    }
+    const size_t count = std::min<size_t>(nvmPtr[1], (nvmSize - 2) / sizeof(RFButtonInfo));
+    for (size_t i = 0; i < count; ++i)
+    {
+        RFButtonInfo button;
+        memcpy(&button, &nvmPtr[2 + i * sizeof(RFButtonInfo)], sizeof(RFButtonInfo));
+        if (button.buttonUniqueNumber != 0)
             connectedButtons.insert(button);
-        }
     }
 }
 
-void RFManager::saveConnectedButtons(uint8_t *nvmPtr, uint16_t nvmSize)
+void RFManager::saveConnectedButtons(uint8_t *nvmPtr)
 {
-    if (connectedButtons.size() > 0)
+    nvmPtr[0] = NVM_DATA_VALID_FLAG;
+    nvmPtr[1] = static_cast<uint8_t>(connectedButtons.size());
+    size_t i = 0;
+    for (const auto &button : connectedButtons)
     {
-        uint8_t howManyButtonsSaved = connectedButtons.size();
-
-        nvmPtr[0] = NVM_DATA_VALID_FLAG;
-        nvmPtr[1] = howManyButtonsSaved;
-        int i = 0;
-        for (RFButtonInfo button : connectedButtons)
-        {
-            memcpy(&nvmPtr[2 + (i * sizeof(RFButtonInfo))], &button, sizeof(RFButtonInfo));
-            i++;
-        }
+        memcpy(&nvmPtr[2 + i * sizeof(RFButtonInfo)], &button, sizeof(RFButtonInfo));
+        ++i;
     }
 }
 
 void RFManager::startLearning()
 {
+    if (!receiverEnabled || internalState == e_RF_BUTTON_LEARNING)
+        return;
+
     if (connectedButtons.size() >= MAX_RF_BUTTONS_STORED)
     {
         Logger::log("RFManager:// Cannot start learning mode, memory full.");
@@ -326,7 +323,19 @@ void RFManager::receiverTask(void*)
 
 void RFManager::resetConnectedButtons()
 {
-    connectedButtons.clear();
+    internalState = e_RF_IDLE;
+    pressTracker.reset();
+    if (receptionQueue != nullptr) xQueueReset(receptionQueue);
+    if (connectedButtons.empty()) return;
+
+    std::set<RFButtonInfo> previousButtons;
+    previousButtons.swap(connectedButtons);
+    if (!persistConnectedButtons())
+    {
+        previousButtons.swap(connectedButtons);
+        flushNvmData();
+        Logger::log("RFManager:// Could not save the cleared RF button list.");
+    }
 }
 
 void RFManager::deleteConnectedButton(uint32_t buttonUniqueNumber)

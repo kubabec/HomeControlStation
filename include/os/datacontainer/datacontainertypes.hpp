@@ -33,7 +33,8 @@ enum class RestartReason : uint8_t
     ExtendedMemorySetup = 7,
     FirmwareUpdate = 8,
     FactoryReset = 9,
-    ScheduledMaintenance = 10
+    ScheduledMaintenance = 10,
+    RemoteNodeLayoutReset = 11
 };
 
 using ResetDeviceCallback = std::function<void(uint16_t, RestartReason)>;
@@ -311,13 +312,15 @@ typedef struct{
 }UINotificationsControlAPI;
 /**
  * @class RFButtonsControlAPI
- * @brief Represents the R F Buttons Control A P I data structure.
+ * @brief Controls RF learning and reports the current state of the button registry.
  */
 
 struct RFButtonsControlAPI{
     std::function<void()> startLearningMode;
     std::function<void()> resetConnectedButtons;
     std::function<void(uint32_t)> deleteConnectedButton;
+    std::function<size_t()> getConnectedButtonCount;
+    std::function<bool()> isLearningActive;
 };
 
 

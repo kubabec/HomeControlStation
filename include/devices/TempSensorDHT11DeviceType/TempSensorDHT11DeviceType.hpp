@@ -58,6 +58,8 @@ class TempSensorDHT11DeviceType : public Device
     void recordStatistics();
     /** Initializes an empty, versioned history buffer. */
     void initializeHistory();
+    /** Clears the recorded statistics and schedules a save. */
+    ServiceRequestErrorCode resetStatistics();
     /** Returns the offset of a ring-buffer record. */
     uint16_t recordOffset(uint8_t index) const;
     

@@ -172,7 +172,7 @@ class HomeLightHttpServer
     static bool processParameterizedAsyncRequests(String& request, WiFiClient& client);
 
     static bool processSoftwareUpdateApiRequest(WiFiClient& client);
-    /** JSON API returning the last received digital event (LastEventId, LastEventSource, EventTime). */
+    /** Settings JSON API for the last digital event, RF button status and on-demand RF actions. */
     static bool processLastEventApiRequest(WiFiClient& client);
     /** JSON API of the "change credentials for all nodes" feature (apply, status, commit, abort). */
     static bool processCredentialsApiRequest(WiFiClient& client);

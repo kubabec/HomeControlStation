@@ -47,7 +47,8 @@ typedef enum
     ASYNC_DOWNLOAD_CONFIGURATION,
     ASYNC_REDIRECT_TO_MAIN_PAGE,
     ASYNC_GET_ADVANCED_CONTROLS,
-    ASYNC_TYPE_LAST = ASYNC_GET_ADVANCED_CONTROLS
+    ASYNC_SET_ADVANCED_CONTROLS,
+    ASYNC_TYPE_LAST = ASYNC_SET_ADVANCED_CONTROLS
 }AsyncRequestType;
 /**
  * @class HTTPAsyncRequestHandler
@@ -76,6 +77,7 @@ class HTTPAsyncRequestHandler{
          * Type of the asynchronous request being processed.
          */
         AsyncRequestType type = ASYNC_TYPE_INVALID;
+        bool serviceSucceeded = false;
 
         /**
          * Raw parameter data associated with the request.

@@ -1,11 +1,14 @@
 #include "devices/TempSensorDHT11DeviceType/TempSensorDHT11DeviceType.hpp"
 #include "generated/GeneratedEnablingConditions.hpp"
 #include "os/Logger.hpp"
+#include "os/datacontainer/datacontainer.hpp"
 
 #ifdef TEMP_SENSOR_SUPPORTED
 
 namespace
 {
+constexpr uint16_t RESET_STATISTICS_ACTION = 0;
+
 template <typename Value>
 Value readValue(const uint8_t *data, uint16_t offset)
 {
@@ -64,6 +67,18 @@ void TempSensorDHT11DeviceType::initializeHistory()
     memset(historyData, 0, HISTORY_SIZE);
     writeValue<uint32_t>(historyData, 0, HISTORY_MAGIC);
     historyData[4] = HISTORY_VERSION;
+}
+
+ServiceRequestErrorCode TempSensorDHT11DeviceType::resetStatistics()
+{
+    const auto callback = DataContainer::getSignalValue(CBK_REQUEST_EXTENDED_MEMORY_SAVE);
+    const auto *requestSave = std::any_cast<std::function<void()>>(&callback);
+    if (historyData == nullptr || !requestSave || !*requestSave)
+        return SERV_EXECUTION_FAILURE;
+
+    initializeHistory();
+    (*requestSave)();
+    return SERV_SUCCESS;
 }
 
 void TempSensorDHT11DeviceType::recordStatistics()
@@ -220,6 +235,10 @@ ServiceRequestErrorCode TempSensorDHT11DeviceType::service(DeviceServicesType se
         }
         memcpy(param.buff, historyData, HISTORY_SIZE);
         return SERV_SUCCESS;
+    case DEVSERVICE_SET_ADVANCED_CONTROLS:
+        if (param.additionalParam != RESET_STATISTICS_ACTION) return SERV_NOT_SUPPORTED;
+        if (param.direction != e_IN_to_DEVICE || param.size != 0) return SERV_EXECUTION_FAILURE;
+        return resetStatistics();
     case DEVSERVICE_CHECK_ENABLING_CONDITION:
         temHumReading();
         if (temHumSensError) return SERV_EXECUTION_FAILURE;

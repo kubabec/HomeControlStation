@@ -14,6 +14,22 @@ std::vector<ExtMemoryData> ExtendedMemoryManager::extMemoryContainer;
 
 
 
+namespace
+{
+constexpr uint32_t SAVE_RETRY_INTERVAL_MS = 5000;
+bool savePending = false;
+uint32_t lastSaveAttempt = 0;
+
+void requestExtendedMemorySave()
+{
+    if (!savePending)
+    {
+        savePending = true;
+        lastSaveAttempt = static_cast<uint32_t>(millis()) - SAVE_RETRY_INTERVAL_MS;
+    }
+}
+}
+
 void ExtendedMemoryManager::init(){
     Logger::log("ExtendedMemoryManager init ...");
     /* clear the ext memory sizes */
@@ -31,6 +47,7 @@ void ExtendedMemoryManager::init(){
     api.getCurrentMemoryUsage = ExtendedMemoryManager::getCurrentMemoryUsage;
 
     DataContainer::setSignalValue(SIG_EXT_MEM_CTRL_API, static_cast<ExtendedMemoryCtrlAPI>(api));
+    DataContainer::setSignalValue(CBK_REQUEST_EXTENDED_MEMORY_SAVE, std::function<void()>{requestExtendedMemorySave});
 
     /* Try to read metadata block from NVM */
     bool success = std::any_cast<std::function<bool(PersistentDatablockID, uint8_t*)>>(
@@ -58,11 +75,18 @@ void ExtendedMemoryManager::init(){
     Logger::log("... done");
 }
 
-void ExtendedMemoryManager::cyclic(){
+void ExtendedMemoryManager::cyclic()
+{
+    const uint32_t now = millis();
+    if (!savePending || now - lastSaveAttempt < SAVE_RETRY_INTERVAL_MS)
+        return;
 
+    lastSaveAttempt = now;
+    if (!flushNvmData())
+        Logger::log("ExtendedMemoryManager: Save failed. Retrying in 5 seconds.");
 }
 
-void ExtendedMemoryManager::flushNvmData(){
+bool ExtendedMemoryManager::flushNvmData(){
     /* Try to read metadata block from NVM */
     bool success = std::any_cast<std::function<bool(PersistentDatablockID, uint8_t*)>>(
         DataContainer::getSignalValue(CBK_SET_NVM_DATABLOCK)
@@ -72,6 +96,7 @@ void ExtendedMemoryManager::flushNvmData(){
     );
     if(!success){
         Logger::log("Error during saving ExtMemory metadata nvm block");
+        return false;
     }
 
 
@@ -94,7 +119,10 @@ void ExtendedMemoryManager::flushNvmData(){
         }
     }
 
-    PersistentMemoryAccess::flushExtendedMemory();
+    const bool saved = PersistentMemoryAccess::flushExtendedMemory();
+    if (saved)
+        savePending = false;
+    return saved;
 }
 
 void ExtendedMemoryManager::deinit(){

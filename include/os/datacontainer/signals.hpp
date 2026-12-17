@@ -1,7 +1,7 @@
 #ifndef SIGNALS_H
 #define SIGNALS_H
 
-#define NUMBER_OF_SIGNALS 59
+#define NUMBER_OF_SIGNALS 63
 
 /**
  * @file include/os/datacontainer/signals.hpp
@@ -110,6 +110,7 @@ enum Signal
 
     CBK_UPDATE_DIG_EVNT_TABLE,
 
+    /* Type: RFButtonsControlAPI - RFManager: button registry and on-demand learning */
     SIG_RF_BUTTONS_CTRL_API,
 
     SIG_LAST_KNOWN_MASTER_IP_ADDR,
@@ -139,7 +140,15 @@ enum Signal
     /* Type: std::function<String()> - ConfigProvider: credentials rollout status as JSON */
     CBK_GET_CREDENTIALS_ROLLOUT_STATUS_JSON,
     /* Type: std::function<String()> - SoftwareUpdater: available firmware releases as JSON */
-    CBK_GET_FIRMWARE_VERSIONS_JSON
+    CBK_GET_FIRMWARE_VERSIONS_JSON,
+    /* Type: std::function<bool()> - ConfigProvider: commit the current NVM mirror */
+    CBK_COMMIT_NVM_DATA,
+    /* Type: std::function<size_t()> - RemoteDevicesManager: occupied remote-node mapping slots */
+    CBK_GET_KNOWN_REMOTE_NODE_COUNT,
+    /* Type: std::function<bool()> - RemoteDevicesManager: clear and commit the layout, then schedule a restart */
+    CBK_RESET_REMOTE_NODE_LAYOUT,
+    /* Type: std::function<void()> - ExtendedMemoryManager: queue an extended-memory save */
+    CBK_REQUEST_EXTENDED_MEMORY_SAVE
 };
-static_assert(CBK_GET_FIRMWARE_VERSIONS_JSON < NUMBER_OF_SIGNALS, "NUMBER_OF_SIGNALS too small for Signal enum");
+static_assert(CBK_REQUEST_EXTENDED_MEMORY_SAVE < NUMBER_OF_SIGNALS, "NUMBER_OF_SIGNALS too small for Signal enum");
 #endif

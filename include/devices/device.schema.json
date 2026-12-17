@@ -202,6 +202,7 @@
           "required": ["template", "payloadSize"],
           "properties": {
             "template": { "type": "string", "pattern": "\\.html$" },
+            "readOnly": { "type": "boolean" },
             "payloadSize": {
               "oneOf": [
                 {

@@ -171,11 +171,14 @@ inline const char advancedControlsTemplate_type_TEMP_SENSOR[] = R"HCSADV(<style>
   .sensor-history .chart-title span:last-child { color:#9DACBF; font-weight:400; text-align:right; }
   .sensor-history canvas { box-sizing:border-box; width:100%; height:120px; display:block; background:rgba(8,14,22,.42); border:1px solid rgba(169,191,217,.13); border-radius:13px; }
   .sensor-history .empty { padding:24px 12px; text-align:center; color:#9DACBF; background:rgba(8,14,22,.42); border:1px solid rgba(169,191,217,.13); border-radius:13px; }
+  .sensor-history [data-role="reset"]:disabled { opacity:.5; cursor:default; }
   @media (max-width:380px) { .sensor-history header { align-items:flex-start; flex-direction:column; } .sensor-history .summary { grid-template-columns:1fr; } }
 </style>
 <div class="sensor-history" data-role="sensor-history">
   <header><h3>Seven-day climate trend</h3><span class="period" data-role="period"></span></header>
   <div data-role="content"></div>
+  <div class="advanced-actions"><button type="button" class="advanced-action danger" data-role="reset" disabled>Reset</button></div>
+  <div data-role="reset-status" role="status" hidden></div>
 </div>
 <script type="application/x-hcs-advanced-controls">
 const bytes = Uint8Array.from(context.payload);
@@ -208,6 +211,26 @@ for (let index = 0; index < 14; index += 1) {
     humidMax: bytes[offset + 21]
   });
 }
+
+const reset = context.root.querySelector('[data-role="reset"]');
+const resetStatus = context.root.querySelector('[data-role="reset-status"]');
+let panelOpen = true;
+context.onCleanup(() => { panelOpen = false; });
+reset.disabled = records.length === 0;
+reset.addEventListener('click', async () => {
+  if (!panelOpen || reset.disabled) return;
+  reset.disabled = true;
+  resetStatus.hidden = true;
+  const saved = await context.action(0);
+  if (!panelOpen) return;
+  if (saved) {
+    period.textContent = '0 days collected';
+    content.innerHTML = '<div class="empty">No measurements recorded yet.</div>';
+  }
+  reset.disabled = saved;
+  resetStatus.textContent = saved ? 'Statistics reset.' : 'Could not reset statistics. Try again.';
+  resetStatus.hidden = false;
+});
 
 const readExtreme = (offset, value, suffix, decimals) => {
   const year = view.getUint16(offset, true);
@@ -272,7 +295,8 @@ if (days.length > 1) {
   drawChart(content.querySelector('[data-chart="temperature"]'), 'tempAvg', 'tempMin', 'tempMax', '#FF9B86', ' C');
   drawChart(content.querySelector('[data-chart="humidity"]'), 'humidAvg', 'humidMin', 'humidMax', '#7FE0D8', '%');
 }
-</script>)HCSADV";
+</script>
+)HCSADV";
 #endif
 #ifdef LED_STRIP_SUPPORTED
 inline const char advancedControlsTemplate_type_SEGMENTED_LED_STRIP[] = R"HCSADV(<style>

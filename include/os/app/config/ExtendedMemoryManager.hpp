@@ -118,7 +118,7 @@ public:
     /**
      * Flushes the current memory metadata back to the persistent store.
      */
-    static void flushNvmData();
+    static bool flushNvmData();
 
     /**
      * Allocates a memory block for the given device and required size.

@@ -217,7 +217,7 @@ void PersistentMemoryAccess::writeExtendedMemory(uint16_t offset, uint8_t* buffe
     }
 }
 
-void PersistentMemoryAccess::flushExtendedMemory()
+bool PersistentMemoryAccess::flushExtendedMemory()
 {
-    EEPROM.commit();
+    return eepromInitializedSuccessfully && EEPROM.commit();
 }

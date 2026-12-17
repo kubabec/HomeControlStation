@@ -67,6 +67,7 @@ void HTTPAsyncRequestHandler::currentRequestClear()
     currentRequest.receivedTime = 0;
     currentRequest.state = ASYNC_NO_REQUEST;
     currentRequest.type = ASYNC_TYPE_INVALID;
+    currentRequest.serviceSucceeded = false;
 
     memset(currentRequest.requestData, 0xFF, MAX_PARAM_LENGTH_FOR_ASYNC_REQUEST);
 }
@@ -110,6 +111,13 @@ void HTTPAsyncRequestHandler::createServiceCall()
 
     default:
         break;
+    }
+
+    if (currentRequest.type == ASYNC_SET_ADVANCED_CONTROLS)
+    {
+        currentRequest.serviceSucceeded = serviceCallStatus == SERV_SUCCESS;
+        currentRequest.state = serviceCallStatus == SERV_PENDING ? ASYNC_REQUEST_PROCESSING : ASYNC_REQUEST_COMPLETED;
+        return;
     }
 
     /* we must check the status of service call */
@@ -193,6 +201,7 @@ void HTTPAsyncRequestHandler::processRequest()
     switch (currentRequest.type)
     {
     case ASYNC_TYPE_DEVICE_SERVICE_CALL:
+    case ASYNC_SET_ADVANCED_CONTROLS:
         createServiceCall();
         break;
 
@@ -448,6 +457,10 @@ void HTTPAsyncRequestHandler::createJsonResponse()
 
     case ASYNC_GET_ADVANCED_CONTROLS:
         createExtendedControls();
+        break;
+
+    case ASYNC_SET_ADVANCED_CONTROLS:
+        jsonResponse = currentRequest.serviceSucceeded ? "{\"ok\":true}" : "{\"ok\":false}";
         break;
 
     default:

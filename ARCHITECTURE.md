@@ -278,6 +278,8 @@ clears the device and extended-memory data in the same commit.
 | `CBK_STAGE_DIGITAL_EVENT_CONFIG` | `DigitalEventReceiver` | Copies mappings and enabling conditions to the NVM RAM mirror. HTTP commits the mirror after staging. |
 | `CBK_GET_CREDENTIALS_ROLLOUT_STATUS_JSON` | `ConfigProvider` | Returns credentials rollout status to HTTP. The provider delegates to `CredentialsRollout`. |
 | `CBK_GET_FIRMWARE_VERSIONS_JSON` | `SoftwareUpdater` | Returns the firmware release list to the web update panel. |
+| `CBK_GET_KNOWN_REMOTE_NODE_COUNT` | `RemoteDevicesManager` | Counts occupied remote-node slots, including saved mappings for offline nodes. |
+| `CBK_RESET_REMOTE_NODE_LAYOUT` | `RemoteDevicesManager` | Clears and commits the master’s layout, then schedules a restart with reason `RemoteNodeLayoutReset`. |
 
 ```mermaid
 flowchart LR
@@ -295,6 +297,8 @@ flowchart LR
 ```
 
 Local device IDs are retained. On a master, `RemoteDevicesManager` maps each remote `{node MAC, node-local device ID}` to a stable public ID range. `DeviceProvider` remembers whether each public ID is local or remote and routes every common service call accordingly.
+
+Only the master shows **Known remote nodes** and **Reset remote layout** in its **System info** card. The existing `GET /lastDigitalEvent` Settings poll includes the count. A service-mode `POST /lastDigitalEvent?remoteLayout=reset` clears the layout and pauses mapping updates until the master restarts. Rediscovery can assign different public device IDs and invalidate automated events or button mappings that used the previous IDs. The Settings page asks for confirmation before submitting the reset.
 
 ## 5. ESP32 UDP network flow
 
@@ -567,6 +571,10 @@ Legacy nodes retain event messages 100/102 and event-ID-only acknowledgment 101.
 OnOffDevice and WarmColdLedStrip restore their last nonzero brightness when switched back on during the current run. An uninitialized LED strip reports failure instead of reporting a successful switch.
 
 RFManager polls the interrupt-driven receiver in a dedicated task and queues timestamped frames for the main loop. The main loop handles learning and fires DigitalEvents; a 200 ms reception gap completes a press, 600 ms distinguishes long presses, and the existing 2 s cooldown remains in effect. Queue overflow is logged and the incomplete press is discarded.
+
+The **RF Buttons** card in `/config` reads the learned-button count and learning state from `SIG_RF_BUTTONS_CTRL_API`. The receiver starts in its idle state. **Start RF Learning** opens the `TIMEOUT_RF_BUTTON_LEARNING_MS` window (30 seconds) and ends early when a button is learned or recognized as already known. **Clear all RF buttons** cancels learning and clears the local registry. Learning and clearing stage the RF blocks and commit through `CBK_COMMIT_NVM_DATA`. The existing two-block storage layout holds up to 12 complete button records.
+
+The Settings page uses its existing one-second `GET /lastDigitalEvent` poll for both the event and the RF fields `RfButtonCount`, `RfLearningActive` and `RfAvailable`. On-demand actions use `POST /lastDigitalEvent?rf=start` and `POST /lastDigitalEvent?rf=clear`, with the same service-access check and the updated status in the response.
 
 ### RTC events
 

@@ -48,7 +48,7 @@ void ConfigProvider::init()
             std::any_cast<UINotificationsControlAPI>(DataContainer::getSignalValue(SIG_UI_NOTIFICATIONS_CONTROL)).createNotification(notif);
         }
         if (static_cast<uint8_t>(configRamMirror.lastResetReason) >
-            static_cast<uint8_t>(RestartReason::ScheduledMaintenance))
+            static_cast<uint8_t>(RestartReason::RemoteNodeLayoutReset))
         {
             configRamMirror.lastResetReason = RestartReason::Unknown;
         }
@@ -118,6 +118,8 @@ void ConfigProvider::init()
     DataContainer::setSignalValue(
         CBK_GET_NVM_DATABLOCK,
         static_cast<std::function<bool(PersistentDatablockID, uint8_t *)>>(ConfigProvider::getDatablock));
+
+    DataContainer::setSignalValue(CBK_COMMIT_NVM_DATA, std::function<bool()>{flushNvmData});
 
     DataContainer::setSignalValue(
         CBK_RESTORE_OLD_WIFI_CREDENTIALS_AND_REBOOT,

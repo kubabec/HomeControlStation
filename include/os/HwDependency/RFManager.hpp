@@ -63,7 +63,6 @@ struct RFReceptionFrame {
     uint32_t receivedAt;
 };
 
-#define MAX_RF_BUTTONS_STORED 15
 #define TIMEOUT_RF_BUTTON_LEARNING_MS 30000
 /**
  * @class RFManager
@@ -98,14 +97,15 @@ class RFManager
      * @param nvmPtr Buffer containing the stored button data.
      * @param nvmSize Number of bytes in the buffer.
      */
-    static void restoreConnectedButtons(uint8_t* nvmPtr, uint16_t nvmSize);
+    static void restoreConnectedButtons(const uint8_t* nvmPtr, uint16_t nvmSize);
 
     /**
      * Saves the learned RF buttons into the persistent NVM payload.
      * @param nvmPtr Output buffer receiving the stored data.
-     * @param nvmSize Maximum size available in the output buffer.
+     * The buffer holds both RF manager blocks.
      */
-    static void saveConnectedButtons(uint8_t* nvmPtr, uint16_t nvmSize);
+    static void saveConnectedButtons(uint8_t* nvmPtr);
+    static bool persistConnectedButtons();
 
     /**
      * Reads and decodes the next incoming RF signal into a button descriptor.
@@ -141,8 +141,8 @@ public:
      */
     static void deinit();
 
-    /** Saves learned buttons without stopping reception. */
-    static void flushNvmData();
+    /** Stages learned buttons in the NVM mirror without stopping reception. */
+    static bool flushNvmData();
 
     /**
      * Begins the learning sequence for a new RF button.

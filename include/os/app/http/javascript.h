@@ -584,8 +584,8 @@ async function sendAdvancedControls(deviceId, payload, additionalParam = 255){\
     const bytes = Array.from(payload, value => Math.max(0, Math.min(255, Number(value) || 0)));\
     const request = JSON.stringify({devId:deviceId, additionalParam:additionalParam, payload:bytes});\
     try {\
-        const response = await fetch('/setAdvancedControls&' + request, {method:'POST'});\
-        if (!response.ok) return false;\
+        const response = await fetch('/setAdvancedControls&', {method:'POST', body:request});\
+        if (!response.ok || (await response.json()).ok !== true) return false;\
         if (typeof fetchData === 'function') await fetchData();\
         return true;\
     } catch (error) {\

@@ -14,11 +14,14 @@
   .sensor-history .chart-title span:last-child { color:#7F8C9D; font-weight:400; text-align:right; }
   .sensor-history canvas { box-sizing:border-box; width:100%; height:120px; display:block; background:#1D232B; border:1px solid #3B4654; border-radius:5px; }
   .sensor-history .empty { padding:24px 12px; text-align:center; color:#AAB5C3; background:#1D232B; border:1px solid #3B4654; border-radius:5px; }
+  .sensor-history [data-role="reset"]:disabled { opacity:.5; cursor:default; }
   @media (max-width:380px) { .sensor-history header { align-items:flex-start; flex-direction:column; } .sensor-history .summary { grid-template-columns:1fr; } }
 </style>
 <div class="sensor-history" data-role="sensor-history">
   <header><h3>Seven-day climate trend</h3><span class="period" data-role="period"></span></header>
   <div data-role="content"></div>
+  <div class="advanced-actions"><button type="button" class="advanced-action danger" data-role="reset" disabled>Reset</button></div>
+  <div data-role="reset-status" role="status" hidden></div>
 </div>
 <script type="application/x-hcs-advanced-controls">
 const bytes = Uint8Array.from(context.payload);
@@ -51,6 +54,26 @@ for (let index = 0; index < 14; index += 1) {
     humidMax: bytes[offset + 21]
   });
 }
+
+const reset = context.root.querySelector('[data-role="reset"]');
+const resetStatus = context.root.querySelector('[data-role="reset-status"]');
+let panelOpen = true;
+context.onCleanup(() => { panelOpen = false; });
+reset.disabled = records.length === 0;
+reset.addEventListener('click', async () => {
+  if (!panelOpen || reset.disabled) return;
+  reset.disabled = true;
+  resetStatus.hidden = true;
+  const saved = await context.action(0);
+  if (!panelOpen) return;
+  if (saved) {
+    period.textContent = '0 days collected';
+    content.innerHTML = '<div class="empty">No measurements recorded yet.</div>';
+  }
+  reset.disabled = saved;
+  resetStatus.textContent = saved ? 'Statistics reset.' : 'Could not reset statistics. Try again.';
+  resetStatus.hidden = false;
+});
 
 const byDay = new Map();
 records.forEach(record => {

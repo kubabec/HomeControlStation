@@ -54,6 +54,14 @@
       ]
     },
     {
+      "name": "DEVSERVICE_SET_ADVANCED_CONTROLS",
+      "overload": "serviceCall_3",
+      "status": "implemented",
+      "parameters": [
+        { "name": "resetStatistics", "type": "uint8", "source": "ServiceParameters_set3.additionalParam", "minimum": 0, "maximum": 0, "description": "Action 0 clears history and queues an extended-memory save. The input payload is empty." }
+      ]
+    },
+    {
       "name": "DEVSERVICE_SET_EXT_MEMORY_PTR",
       "overload": "serviceCall_3",
       "status": "implemented",
@@ -85,7 +93,7 @@
     "advancedControls": {
       "template": "include/devices/TempSensorDHT11DeviceType/AdvancedControls.html",
       "payloadSize": { "fixedBytes": 352 },
-      "readOnly": true
+      "readOnly": false
     },
     "controls": [
       { "name": "statistics", "widget": "settings-button", "service": "DEVSERVICE_GET_ADVANCED_CONTROLS", "overload": "serviceCall_3" }

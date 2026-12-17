@@ -92,38 +92,55 @@ void HomeLightHttpServer::parameterizedHandler_loadDeviceConfiguration(String &r
 
 void HomeLightHttpServer::parameterizedHandler_setAdvancedControls(String &request, WiFiClient &client)
 {
+  const auto reject = [&client](const char *status) {
+    client.println(status);
+    client.println("Content-Type: application/json");
+    client.println("Connection: close");
+    client.println();
+    client.println("{\"ok\":false}");
+    client.stop();
+  };
+  if (request.startsWith("/"))
+    request.remove(0, 1);
+  const String prefix = "setAdvancedControls&";
+  if (!request.startsWith(prefix))
+  {
+    reject("HTTP/1.1 400 Bad Request");
+    return;
+  }
+  request.remove(0, prefix.length());
   escapeSpecialCharsInJson(request);
-  request.replace("/setAdvancedControls&", "");
 
   JsonDocument doc;
   const DeserializationError error = deserializeJson(doc, request.c_str());
   if (error != DeserializationError::Code::Ok || !doc["devId"].is<uint16_t>() || !doc["payload"].is<JsonArray>())
   {
-    Logger::log("Invalid generic advanced-controls request");
+    reject("HTTP/1.1 400 Bad Request");
     return;
   }
 
   const uint16_t deviceId = doc["devId"].as<uint16_t>();
-  const uint16_t additionalParam = doc["additionalParam"] | 0xFF;
-  if (deviceId > 255 || additionalParam > 255)
+  const auto action = doc["additionalParam"];
+  if (deviceId > 255 || (!action.isNull() && !action.is<uint8_t>()))
   {
-    Logger::log("Advanced-controls device ID or action is out of range");
+    reject("HTTP/1.1 400 Bad Request");
     return;
   }
+  const uint8_t additionalParam = action | static_cast<uint8_t>(255);
 
   const JsonArray payload = doc["payload"].as<JsonArray>();
-  const uint16_t payloadSize = payload.size();
-  const uint16_t requestSize = DYNAMIC_REQUEST_START_OF_DATA_IDX + payloadSize;
-  if (requestSize >= MAX_PARAM_LENGTH_FOR_ASYNC_REQUEST)
+  if (payload.size() >= MAX_PARAM_LENGTH_FOR_ASYNC_REQUEST - DYNAMIC_REQUEST_START_OF_DATA_IDX)
   {
-    Logger::log("Advanced-controls payload exceeds async request capacity");
+    reject("HTTP/1.1 400 Bad Request");
     return;
   }
+  const uint16_t payloadSize = payload.size();
+  const uint16_t requestSize = DYNAMIC_REQUEST_START_OF_DATA_IDX + payloadSize;
 
   uint8_t *memory = static_cast<uint8_t *>(calloc(requestSize, sizeof(uint8_t)));
   if (memory == nullptr)
   {
-    Logger::log("Unable to allocate generic advanced-controls request");
+    reject("HTTP/1.1 503 Service Unavailable");
     return;
   }
 
@@ -138,15 +155,17 @@ void HomeLightHttpServer::parameterizedHandler_setAdvancedControls(String &reque
     const int value = payload[index].as<int>();
     if (!payload[index].is<int>() || value < 0 || value > 255)
     {
-      Logger::log("Advanced-controls payload contains a non-byte value");
       free(memory);
+      reject("HTTP/1.1 400 Bad Request");
       return;
     }
     memory[DYNAMIC_REQUEST_START_OF_DATA_IDX + index] = static_cast<uint8_t>(value);
   }
 
-  HTTPAsyncRequestHandler::createRequest(ASYNC_TYPE_DEVICE_SERVICE_CALL, memory, requestSize);
+  const auto result = HTTPAsyncRequestHandler::createRequest(ASYNC_SET_ADVANCED_CONTROLS, memory, requestSize);
   free(memory);
+  if (result != e_HTTP_OK)
+    reject("HTTP/1.1 503 Service Unavailable");
 }
 
 void HomeLightHttpServer::parameterizedHandler_roomStateChange(String &request, WiFiClient &client)

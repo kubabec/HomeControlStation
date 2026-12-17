@@ -645,12 +645,35 @@ bool HomeLightHttpServer::processCredentialsApiRequest(WiFiClient& client)
   return true;
 }
 
+struct RfButtonsStatus
+{
+  size_t count;
+  bool learning;
+  bool available;
+};
+
+static RfButtonsStatus readRfButtonsStatus(const RFButtonsControlAPI *api)
+{
+  return {
+    api && api->getConnectedButtonCount ? api->getConnectedButtonCount() : 0,
+    api && api->isLearningActive && api->isLearningActive(),
+    api && api->startLearningMode && api->resetConnectedButtons};
+}
+
 bool HomeLightHttpServer::processLastEventApiRequest(WiFiClient& client)
 {
-  const String linkRequest = header.substring(
-      String("GET /").length(),
-      header.length() - (String(" HTTP/1.1").length() + 2));
-  if (linkRequest != "lastDigitalEvent")
+  const bool isPost = header.startsWith("POST /");
+  if (!isPost && !header.startsWith("GET /"))
+    return false;
+  const unsigned pathStart = isPost ? 6 : 5;
+  const int pathEnd = header.indexOf(' ', pathStart);
+  if (pathEnd < 0)
+    return false;
+  const String path = header.substring(pathStart, pathEnd);
+  const bool startLearning = isPost && path == "lastDigitalEvent?rf=start";
+  const bool clearButtons = isPost && path == "lastDigitalEvent?rf=clear";
+  const bool resetRemoteLayout = isPost && path == "lastDigitalEvent?remoteLayout=reset";
+  if ((!isPost && path != "lastDigitalEvent") || (isPost && !startLearning && !clearButtons && !resetRemoteLayout))
     return false;
 
   client.println("HTTP/1.1 200 OK");
@@ -672,12 +695,71 @@ bool HomeLightHttpServer::processLastEventApiRequest(WiFiClient& client)
   else
     last = DigitalEventOccurrence{0, "", ""};
 
-  String source = last.source;
-  source.replace("\\", "\\\\");
-  source.replace("\"", "\\\"");
-  client.println("{\"LastEventId\":\"" + String((unsigned long long)last.eventId) +
-                 "\",\"LastEventSource\":\"" + source +
-                 "\",\"EventTime\":\"" + last.time + "\"}");
+  const auto rfValue = DataContainer::getSignalValue(SIG_RF_BUTTONS_CTRL_API);
+  const auto *rf = std::any_cast<RFButtonsControlAPI>(&rfValue);
+  auto rfStatus = readRfButtonsStatus(rf);
+  const auto roleValue = DataContainer::getSignalValue(SIG_IS_RC_SERVER);
+  const auto *master = std::any_cast<bool>(&roleValue);
+  const bool isMaster = master && *master;
+  const char *error = nullptr;
+  if (startLearning || clearButtons)
+  {
+    if (!rfStatus.available)
+    {
+      error = "RF receiver unavailable.";
+    }
+    else
+    {
+      if (startLearning)
+        rf->startLearningMode();
+      else
+        rf->resetConnectedButtons();
+
+      rfStatus = readRfButtonsStatus(rf);
+      if (startLearning && !rfStatus.learning)
+        error = "Could not start RF learning. The RF button list may be full.";
+      else if (clearButtons && rfStatus.count != 0)
+        error = "Could not save the cleared RF button list.";
+    }
+  }
+  if (resetRemoteLayout)
+  {
+    if (!isMaster)
+    {
+      error = "Remote node layout reset is available only on the master node.";
+    }
+    else
+    {
+      const auto callback = DataContainer::getSignalValue(CBK_RESET_REMOTE_NODE_LAYOUT);
+      const auto *resetLayout = std::any_cast<std::function<bool()>>(&callback);
+      if (!resetLayout || !*resetLayout || !(*resetLayout)())
+        error = "Could not save the cleared remote node layout.";
+    }
+  }
+
+  JsonDocument response;
+  response["LastEventId"] = String(static_cast<unsigned long long>(last.eventId));
+  response["LastEventSource"] = last.source;
+  response["EventTime"] = last.time;
+  response["RfButtonCount"] = rfStatus.count;
+  response["RfLearningActive"] = rfStatus.learning;
+  response["RfAvailable"] = rfStatus.available;
+  if (isMaster)
+  {
+    const auto callback = DataContainer::getSignalValue(CBK_GET_KNOWN_REMOTE_NODE_COUNT);
+    const auto *getCount = std::any_cast<std::function<size_t()>>(&callback);
+    if (getCount && *getCount)
+      response["KnownRemoteNodeCount"] = (*getCount)();
+  }
+  if (isPost)
+  {
+    response["ok"] = error == nullptr;
+    if (error)
+      response["error"] = error;
+  }
+  String json;
+  serializeJson(response, json);
+  client.println(json);
   return true;
 }
 
@@ -1039,6 +1121,7 @@ static const char* restartReasonLabel(RestartReason reason)
     case RestartReason::FirmwareUpdate: return "Firmware update";
     case RestartReason::FactoryReset: return "Factory reset";
     case RestartReason::ScheduledMaintenance: return "Scheduled maintenance";
+    case RestartReason::RemoteNodeLayoutReset: return "Remote nodes layout reset";
     case RestartReason::Unknown: return "Unknown reason";
   }
   return "Unknown reason";
@@ -1305,6 +1388,35 @@ void HomeLightHttpServer::printConfigPage(WiFiClient& client)
   client.println("<label>Build info:<input value=\"");
   client.println("Time: [" BUILD_TIMESTAMP "], Git: [" BUILD_GITHASH "], Version: [" BUILD_VERSION "], Author: [" DEVELOPER "]");
   client.println("\" type=\"text\" disabled></label>");
+  if (currentConfig.isRcServer)
+  {
+    const auto callback = DataContainer::getSignalValue(CBK_GET_KNOWN_REMOTE_NODE_COUNT);
+    const auto *getCount = std::any_cast<std::function<size_t()>>(&callback);
+    const size_t count = getCount && *getCount ? (*getCount)() : 0;
+    client.println("<div class=\"remote-layout-row\">");
+    client.printf("<label>Known remote nodes:<input id=\"knownRemoteNodeCount\" value=\"%u\" type=\"text\" disabled></label>\n",
+                  static_cast<unsigned>(count));
+    client.printf("<button type=\"button\" class=\"maintenance-button danger\" id=\"resetRemoteLayout\"%s>Reset remote layout</button>\n",
+                  count != 0 && secAccessLevel >= e_ACCESS_LEVEL_SERVICE_MODE ? "" : " disabled");
+    client.println("</div>");
+    client.println("<p id=\"remoteLayoutMessage\" class=\"settings-note\" role=\"status\" hidden></p>");
+  }
+  client.println("</div>");
+
+  const auto rfValue = DataContainer::getSignalValue(SIG_RF_BUTTONS_CTRL_API);
+  const auto rfStatus = readRfButtonsStatus(std::any_cast<RFButtonsControlAPI>(&rfValue));
+  client.println("<hr class=\"custom-hr\">");
+  client.println("<div class=\"settings-card\">");
+  client.println("<div class=\"header\">RF Buttons</div>");
+  client.printf("<label>Known RF buttons:<input id=\"rfButtonCount\" value=\"%u\" type=\"text\" disabled></label>\n",
+                static_cast<unsigned>(rfStatus.count));
+  client.printf("<label>Learning status:<input id=\"rfLearningStatus\" value=\"%s\" type=\"text\" disabled></label>\n",
+                rfStatus.available ? (rfStatus.learning ? "Learning" : "Idle") : "Unavailable");
+  client.printf("<button type=\"button\" class=\"maintenance-button\" id=\"rfStartLearning\"%s>Start RF Learning</button>\n",
+                rfStatus.available && !rfStatus.learning ? "" : " disabled");
+  client.printf("<button type=\"button\" class=\"maintenance-button danger\" id=\"rfClearButtons\"%s>Clear all RF buttons</button>\n",
+                rfStatus.available && rfStatus.count != 0 ? "" : " disabled");
+  client.println("<p id=\"rfActionMessage\" class=\"settings-note\" role=\"status\" hidden></p>");
   client.println("</div>");
 
   client.println("<hr class=\"custom-hr\">");
@@ -1334,32 +1446,111 @@ void HomeLightHttpServer::printConfigPage(WiFiClient& client)
     client.println("<div class=\"settings-menu-section\"><div class=\"settings-menu-title\">Events configuration</div>");
     client.println("<div class=\"last-event-box\" style=\"margin:6px 0 10px;font-size:.9em\"><b>Last event:</b> <span id=\"lastEventId\">-</span> "
                    "<span id=\"lastEventSource\"></span> <span id=\"lastEventTime\" style=\"opacity:.7\"></span></div>");
-    client.println(R"SCRIPT(<script>
-(function(){
-  let busy = false;
-  async function refreshLastEvent(){
-    if (busy || document.hidden) return;
-    busy = true;
-    try {
-      const data = await (await fetch('/lastDigitalEvent', {cache: 'no-store'})).json();
-      if (data.LastEventId !== undefined) {
-        const none = data.LastEventId === '0';
-        document.getElementById('lastEventId').textContent = none ? 'No event received yet' : data.LastEventId;
-        document.getElementById('lastEventSource').textContent = none ? '' : '(' + data.LastEventSource + ')';
-        document.getElementById('lastEventTime').textContent = none ? '' : data.EventTime;
-      }
-    } catch (e) {}
-    busy = false;
-  }
-  refreshLastEvent();
-  setInterval(refreshLastEvent, 1000);
-})();
-</script>)SCRIPT");
     client.println("<div class=\"button-link\" onclick=\"digitalBtn()\">Digital Events</div>");
     client.println("<div class=\"button-link\" onclick=\"unmappedEvents()\">Unmapped events</div>");
     client.println("<div class=\"button-link\" onclick=\"rtcEvents()\">RTC Events</div>");
     client.println("<div class=\"button-link\" onclick=\"enablingConditions()\">Enabling Conditions</div>");
     client.println("</div>");
+  }
+
+  if (currentConfig.isRcServer || rfStatus.available)
+  {
+    client.println(R"SCRIPT(<script>
+(function(){
+  const lastEventId = document.getElementById('lastEventId');
+  const startButton = document.getElementById('rfStartLearning');
+  const clearButton = document.getElementById('rfClearButtons');
+  const remoteCount = document.getElementById('knownRemoteNodeCount');
+  const resetLayoutButton = document.getElementById('resetRemoteLayout');
+  const actionButtons = [startButton, clearButton, resetLayoutButton].filter(Boolean);
+  let polling = false;
+  let actionPending = false;
+  let revision = 0;
+
+  function render(data) {
+    if (lastEventId && data.LastEventId !== undefined) {
+      const none = data.LastEventId === '0';
+      lastEventId.textContent = none ? 'No event received yet' : data.LastEventId;
+      document.getElementById('lastEventSource').textContent = none ? '' : '(' + data.LastEventSource + ')';
+      document.getElementById('lastEventTime').textContent = none ? '' : data.EventTime;
+    }
+    if (remoteCount && data.KnownRemoteNodeCount !== undefined) {
+      remoteCount.value = data.KnownRemoteNodeCount;
+      resetLayoutButton.disabled = data.KnownRemoteNodeCount === 0;
+    }
+    if (data.RfButtonCount === undefined) return;
+    document.getElementById('rfButtonCount').value = data.RfButtonCount;
+    document.getElementById('rfLearningStatus').value = data.RfAvailable ?
+      (data.RfLearningActive ? 'Learning' : 'Idle') : 'Unavailable';
+    startButton.disabled = !data.RfAvailable || data.RfLearningActive;
+    clearButton.disabled = !data.RfAvailable || data.RfButtonCount === 0;
+  }
+
+  async function refreshStatus() {
+    if (polling || actionPending || document.hidden) return;
+    const requestRevision = revision;
+    polling = true;
+    try {
+      const data = await (await fetch('/lastDigitalEvent', {cache: 'no-store'})).json();
+      if (requestRevision === revision) render(data);
+    } catch (e) {
+    } finally {
+      polling = false;
+    }
+  }
+
+  async function runSettingsAction(action) {
+    if (actionPending) return;
+    const resettingLayout = action === 'remoteLayout=reset';
+    const message = document.getElementById(resettingLayout ? 'remoteLayoutMessage' : 'rfActionMessage');
+    const failure = resettingLayout ? 'Could not reset the remote layout.' : 'RF button request failed.';
+    actionPending = true;
+    ++revision;
+    const previousDisabled = actionButtons.map(button => button.disabled);
+    actionButtons.forEach(button => button.disabled = true);
+    message.hidden = true;
+    try {
+      const data = await (await fetch('/lastDigitalEvent?' + action, {method: 'POST'})).json();
+      render(data);
+      if (!data.ok) {
+        message.textContent = data.error || failure;
+        message.hidden = false;
+      } else if (resettingLayout) {
+        clearInterval(statusTimer);
+        actionButtons.forEach(button => button.disabled = true);
+        message.textContent = 'Master node is restarting.';
+        message.hidden = false;
+      }
+      if (data.RfButtonCount === undefined) {
+        actionButtons.forEach((button, index) => button.disabled = previousDisabled[index]);
+      }
+    } catch (e) {
+      actionButtons.forEach((button, index) => button.disabled = previousDisabled[index]);
+      message.textContent = failure;
+      message.hidden = false;
+    } finally {
+      actionPending = false;
+    }
+  }
+
+  startButton.addEventListener('click', () => runSettingsAction('rf=start'));
+  clearButton.addEventListener('click', () => showMessage('Clear all known RF buttons?', () => {
+    hidePopup('popup-overlay', 'popup-content');
+    runSettingsAction('rf=clear');
+  }));
+  if (resetLayoutButton) {
+    resetLayoutButton.addEventListener('click', () => showMessage(
+      'Reset the remote node layout and restart the master? This can invalidate HCS network settings, including automated events and button mappings.',
+      () => {
+        hidePopup('popup-overlay', 'popup-content');
+        runSettingsAction('remoteLayout=reset');
+      }
+    ));
+  }
+  refreshStatus();
+  const statusTimer = setInterval(refreshStatus, 1000);
+})();
+</script>)SCRIPT");
   }
 
   if(secAccessLevel >= e_ACCESS_LEVEL_SERVICE_MODE){

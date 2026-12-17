@@ -18,9 +18,9 @@ const char* tempGaugeCSS = "\
         .temperature-value { color:#FF9B86; }\
         .humidity-value { color:#7FE0D8; }\
         .temperature-meter, .humidity-meter { position:relative; height:8px; overflow:hidden; background:rgba(215,231,247,.12); border-radius:99px; }\
-        .temperature-fill { width:0%; height:100%; background:linear-gradient(90deg,#5CB2FF 0%,#F3C969 52%,#FF9B86 100%); border-radius:inherit; transition:width .25s ease; }\
-        .temperature-marker { position:absolute; top:50%; left:0%; width:8px; height:8px; border:2px solid #F2F7FF; border-radius:50%; background:#FF9B86; transform:translate(-50%,-50%); transition:left .25s ease; }\
-        .humidity-fill { width:0%; height:100%; background:linear-gradient(90deg,#5CB2FF 0%,#7FE0D8 100%); border-radius:inherit; box-shadow:0 0 10px rgba(127,224,216,.3); transition:width .25s ease; }\
+        .temperature-fill { width:0%; height:100%; background:linear-gradient(90deg,#5CB2FF 0%,#F3C969 52%,#FF9B86 100%); border-radius:inherit; }\
+        .temperature-marker { position:absolute; top:50%; left:0%; width:8px; height:8px; border:2px solid #F2F7FF; border-radius:50%; background:#FF9B86; transform:translate(-50%,-50%); }\
+        .humidity-fill { width:0%; height:100%; background:linear-gradient(90deg,#5CB2FF 0%,#7FE0D8 100%); border-radius:inherit; box-shadow:0 0 10px rgba(127,224,216,.3); }\
         .meter-scale { display:flex; justify-content:space-between; margin-top:6px; color:#9DACBF; font-size:9px; line-height:1; }\
     </style>\
 ";

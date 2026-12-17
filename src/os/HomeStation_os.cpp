@@ -300,6 +300,8 @@ void OperatingSystem::reset(uint16_t delay, RestartReason reason)
 {
     if (!pendingReset ||
         (*pendingReset == RestartReason::ScheduledMaintenance && reason != RestartReason::ScheduledMaintenance) ||
+        (reason == RestartReason::RemoteNodeLayoutReset && *pendingReset != RestartReason::RemoteNodeLayoutReset &&
+         *pendingReset != RestartReason::FactoryReset) ||
         (*pendingReset != RestartReason::FactoryReset && reason == RestartReason::FactoryReset))
     {
         pendingReset = reason;

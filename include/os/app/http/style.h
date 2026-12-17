@@ -269,6 +269,11 @@ background:rgba(22,34,49,.96);color:var(--text-soft);border:1px solid var(--line
 .settings-menu-title { margin:0 0 5px; }\
 .settings-menu-section { display:flex;flex-direction:column;align-items:stretch;width:min(100%,460px);margin:14px auto 0;padding-top:12px;border-top:1px solid var(--line-soft); }\
 .maintenance-button { align-self:center;width:min(100%,300px); }\
+.maintenance-button:disabled { opacity:.5;cursor:default;pointer-events:none; }\
+.remote-layout-row { display:flex;flex-wrap:wrap;align-items:center;gap:8px; }\
+.remote-layout-row label { flex:1 1 150px;margin:0; }\
+.remote-layout-row label input[type='text'] { width:3.5rem; }\
+.remote-layout-row > .maintenance-button { width:auto;margin:0; }\
 .container > form { display:flex;flex-direction:column;align-items:stretch;gap:8px; }\
 .container :is(form,.settings-card) > .header,.container :is(form,.settings-card) > label,.container :is(form,.settings-card) > hr,.container :is(form,.settings-card) > br,.container :is(form,.settings-card) > .access-level-hidder { grid-column:1 / -1; }\
 .container :is(form,.settings-card) > .access-level-hidder label { width:100%; }\
